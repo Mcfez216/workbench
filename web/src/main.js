@@ -4,8 +4,8 @@
 import { connect, call, on } from './rpc.js';
 import { h, toast, setHome } from './ui.js';
 import { buildShell, menubar, toolbar, sidebar, panel, tabs, status, command, runCommand } from './layout.js';
-import { THEMES, PALETTES, applyTheme, themeName, usesPixelFont } from './themes.js';
-import { setLanguageConfig, setLanguage, language, otherLanguage, langInfo, toolchainLabel, onLanguageChange } from './lang.js';
+import { THEMES, PALETTES, applyTheme, themeName, usesPixelFont, setThemeLanguage } from './themes.js';
+import { setLanguageConfig, setLanguage, language, otherLanguage, langInfo, toolchainLabel, onLanguageChange, fileLanguage } from './lang.js';
 import { initPalette } from './palette.js';
 import { initNewStuff } from './newstuff.js';
 import { initOutline } from './outline.js';
@@ -14,6 +14,13 @@ import { initExercises } from './exercises.js';
 import { initComfort, applyComfort } from './comfort.js';
 import { initProgress } from './progress.js';
 import { initMemviz } from './memviz.js';
+import { initDebugger } from './debugger.js';
+import { initTracks } from './tracks.js';
+import { initLibraries } from './libraries.js';
+import { initCoverage } from './coverage.js';
+import { initDrills } from './drills.js';
+import { initAsmCompare } from './asmcompare.js';
+import { initRussian } from './russian.js';
 import { initCompare } from './compare.js';
 import { initReference } from './reference.js';
 import { initSecurity } from './security.js';
@@ -41,7 +48,7 @@ let cfg;
 
 const MENUS = [
   { label: 'File', hot: 'F', items: [
-    { cmd: 'project.new' }, { cmd: 'file.new' }, { cmd: 'file.newHeader' }, { cmd: 'file.newPair' }, { sep: true },
+    { cmd: 'project.new' }, { cmd: 'project.addLibrary' }, { cmd: 'file.new' }, { cmd: 'file.newHeader' }, { cmd: 'file.newPair' }, { sep: true },
     { cmd: 'file.quickOpen' }, { cmd: 'file.recent' }, { cmd: 'file.openFolder' }, { cmd: 'file.openRecentFolder' }, { cmd: 'file.addFolder' }, { cmd: 'vault.copyCode' }, { sep: true },
     { cmd: 'file.save' }, { cmd: 'file.saveAll' }, { cmd: 'edit.autosave' }, { cmd: 'file.close' }, { sep: true },
     { cmd: 'app.settings' }, { cmd: 'app.quit' },
@@ -57,7 +64,7 @@ const MENUS = [
     { cmd: 'view.toolbar' }, { cmd: 'view.sidebar' }, { cmd: 'view.panel' }, { cmd: 'help.start', label: 'Start screen' },
   ] },
   { label: 'Build', hot: 'B', items: [
-    { cmd: 'build.build' }, { cmd: 'build.run' }, { cmd: 'build.runArgs' }, { cmd: 'build.debug' }, { cmd: 'build.valgrind' }, { sep: true },
+    { cmd: 'build.build' }, { cmd: 'build.run' }, { cmd: 'build.runArgs' }, { sep: true }, { cmd: 'debug.start' }, { cmd: 'debug.toggle' }, { cmd: 'debug.clearAll' }, { cmd: 'debug.panel' }, { cmd: 'build.debug' }, { sep: true }, { cmd: 'build.valgrind' }, { cmd: 'build.tsan' }, { cmd: 'coverage.run' }, { sep: true },
     { cmd: 'build.configure' }, { cmd: 'build.fresh' }, { cmd: 'build.target' }, { cmd: 'build.pickTarget' }, { sep: true },
     { cmd: 'analyze.tidy' }, { cmd: 'analyze.cppcheck' }, { sep: true },
     { cmd: 'build.nextProblem' }, { cmd: 'build.prevProblem' }, { cmd: 'build.showProblems' },
@@ -69,7 +76,7 @@ const MENUS = [
   { label: 'Learn', hot: 'L', items: [
     { cmd: 'learn.show', label: 'Exercises' }, { cmd: 'exercise.check' }, { cmd: 'learn.progress' }, { sep: true },
     { cmd: 'focus.toggle' }, { cmd: 'focus.break' }, { cmd: 'help.where' }, { sep: true },
-    { cmd: 'memviz.open' }, { cmd: 'learn.compare' }, { cmd: 'help.reference' }, { cmd: 'revise.open' }, { sep: true },
+    { cmd: 'memviz.open' }, { cmd: 'learn.compare' }, { cmd: 'learn.drills' }, { cmd: 'learn.russian' }, { cmd: 'help.reference' }, { cmd: 'revise.open' }, { sep: true },
     { cmd: 'journal.open' }, { cmd: 'test.forFunction' },
   ] },
   { label: 'Security', hot: 'c', items: [
@@ -106,9 +113,10 @@ const MENUS = [
     { cmd: 'help.cppref' }, { cmd: 'help.man' },
   ] },
   { label: 'Options', hot: 'O', items: [
-    { label: 'Language', submenu: [{ cmd: 'lang.set', args: ['c'], label: 'C' }, { cmd: 'lang.set', args: ['cpp'], label: 'C++' }, { cmd: 'lang.set', args: ['rust'], label: 'Rust' }] },
+    { label: 'Language', submenu: [{ cmd: 'lang.set', args: ['c'], label: 'C' }, { cmd: 'lang.set', args: ['cpp'], label: 'C++' }, { cmd: 'lang.set', args: ['rust'], label: 'Rust' }, { sep: true }, { cmd: 'lang.follow' }] },
     { label: 'Theme', submenu: Object.entries(THEMES).map(([k, t]) => ({ cmd: 'theme.set', args: [k], label: t.label })) },
     { label: 'Retro colours', submenu: Object.entries(PALETTES).map(([k, label]) => ({ cmd: 'look.palette', args: [k], label })) },
+    { cmd: 'look.langColours' },
     { label: 'Retro font', submenu: [{ cmd: 'look.font', args: ['vga'], label: 'VGA pixel font (16 / 32 px)' }, { cmd: 'look.font', args: ['modern'], label: 'Smooth modern font (any size)' }] },
     { label: 'Editor keys', submenu: [
       { cmd: 'keys.set', args: ['vim'], label: 'Vim (like the vault\'s Neovim)' }, { cmd: 'keys.set', args: ['standard'], label: 'Standard' }, { cmd: 'keys.set', args: ['emacs'], label: 'Emacs' },
@@ -129,7 +137,7 @@ const TOOLBAR = [
   { sep: true },
   { cmd: 'build.build', label: 'Build', icon: '≡' },
   { cmd: 'build.run', label: 'Run', icon: '►', primary: true },
-  { cmd: 'build.debug', label: 'Debug', icon: '☼' },
+  { cmd: 'debug.start', label: 'Debug', icon: '☼' },
   { cmd: 'test.all', label: 'Test', icon: '√' },
   { sep: true },
   { cmd: 'sandbox.open', label: 'Sandbox', icon: '◊' },
@@ -160,6 +168,16 @@ function setTheme(name, size = cfg.fontSize) {
   status.set('theme', THEMES[name].label, { order: 90, title: 'Theme (click for the next one)', onclick: () => runCommand('theme.next') });
 }
 
+// "The switch follows the file you're in" (Settings → Language): a .c, .cpp
+// or .rs tab (or a sandbox) sets the switch while it's in front. Only for
+// now: the language you chose is what's saved. A .h could be either, so it
+// leaves the switch alone.
+function followFile(t) {
+  if (!t || !(cfg.editor || {}).followFile) return;
+  const l = t.langId || (t.file && !/\.h$/i.test(t.file) ? fileLanguage(t.file) : null);
+  if (l && l !== language()) setLanguage(l);
+}
+
 function showLanguage() {
   const l = language();
   status.set('langmode', `${langInfo(l).label}: ${toolchainLabel(l)}`, { order: 85, title: `Working in ${langInfo(l).label}: new files, the sandbox and the judge use it. Click (or Ctrl+Shift+J) for ${langInfo(otherLanguage()).label}.`, onclick: () => runCommand('lang.toggle') });
@@ -172,8 +190,20 @@ function appCommands() {
     setLanguage(l);                 // the switch lights up and the status line says it: no toast needed
     await saveCfg({ language: l });
   }, { needsArgs: true });
+  command('lang.follow', 'The language switch follows the file you\'re in (on/off)', [], async () => {
+    const on = !(cfg.editor || {}).followFile;
+    cfg = await saveCfg({ editor: { ...cfg.editor, followFile: on } });
+    if (on) followFile(tabs.active());
+    toast(on ? 'The switch now follows the tab in front: .c is C, .cpp C++, .rs Rust.' : 'The switch stays where you put it.', 'ok', 4000);
+  });
   command('lang.toggle', 'Next language (C, C++, Rust)', ['Ctrl+Shift+J'], () => runCommand('lang.set', otherLanguage()));
   command('look.palette', 'Retro colours', [], async (p) => { cfg = await saveCfg({ look: { ...cfg.look, palette: p } }); setTheme(themeName()); toast(`Retro colours: ${PALETTES[p]}`, 'ok', 2000); }, { needsArgs: true });
+  command('look.langColours', 'Colour by language (C light blue, C++ blue, Rust orange)', [], async () => {
+    const on = !(cfg.look || {}).langColours;
+    cfg = await saveCfg({ look: { ...cfg.look, langColours: on } });
+    setTheme(themeName());
+    toast(on ? (themeName() === 'amber' ? 'Colour by language: on (Amber CRT stays amber; other themes follow the language)' : 'Colour by language: on. C is light blue, C++ dark blue, Rust orange.') : 'Colour by language: off', 'ok', 4000);
+  });
   command('look.font', 'Retro font', [], async (f) => {
     cfg = await saveCfg({ look: { ...cfg.look, retroFont: f } });
     setTheme(themeName(), f === 'vga' ? (cfg.fontSize >= 24 ? 32 : 16) : cfg.fontSize);
@@ -231,7 +261,9 @@ function appCommands() {
       if (!vault) return;
     }
     // ~/cpp-path as the vault says; or next to this app if you keep things together (~/CPP/cpp-path)
-    const near = info.appParent && info.appParent !== info.home ? `${info.appParent.replace(info.home, '~')}/cpp-path` : '~/cpp-path';
+    // Rust-Path's code goes to its own folder: ~/rust-path
+    const dirName = /rust/i.test(vault.name || vault.path) ? 'rust-path' : 'cpp-path';
+    const near = info.appParent && info.appParent !== info.home ? `${info.appParent.replace(info.home, '~')}/${dirName}` : `~/${dirName}`;
     const to = await prompt("Copy the vault's code", 'Copy _code to', near, { hint: 'Files already there are kept, never overwritten. This becomes your workspace.' });
     if (!to) return;
     const dest = to.replace(/^~(?=\/|$)/, info.home);
@@ -240,7 +272,7 @@ function appCommands() {
     const { setRoot } = await import('./files.js');
     setRoot(next.workspace);
     sidebar.show('files');
-    toast(`Copied ${r.copied} file${r.copied === 1 ? '' : 's'} to ${to}${r.kept ? ` (kept ${r.kept} you already had)` : ''}${r.gitignore ? ', with a .gitignore for build/ and .cache/' : ''}. Next: Alt+F9 to configure, F9 to build.`, 'ok', 9000);
+    toast(`Copied ${r.copied} file${r.copied === 1 ? '' : 's'} to ${to}${r.kept ? ` (kept ${r.kept} you already had)` : ''}${r.gitignore ? ', with a .gitignore for build/ and .cache/' : ''}. ${dirName === 'rust-path' ? 'Next: the Tests sidebar lists R01 to R05; ▶ runs your project\'s tests.' : 'Next: Alt+F9 to configure, F9 to build.'}`, 'ok', 9000);
   });
   command('app.quit', 'Quit', ['Ctrl+Q'], () => window.close());
 }
@@ -266,6 +298,7 @@ async function restoreSession() {
       else if (s.kind === 'welcome') runCommand('help.welcome');
       else if (s.kind === 'start') runCommand('help.start');
       else if (s.kind === 'exercise') await runCommand('exercise.open', s.ex);
+      else if (s.kind === 'track') await import('./tracks.js').then((m) => m.openTrack(s.track));
       else if (s.kind && s.kind.startsWith('page:')) runCommand(s.kind.slice(5));
     } catch (err) { /* the file moved; skip it */ }
   }
@@ -286,8 +319,10 @@ async function boot() {
   const appInfo = await call('app.info');
   setHome(appInfo.home);
   setConfig(cfg);
+  setThemeLanguage(cfg.language || 'cpp');
   setLanguageConfig(cfg);
   applyTheme(cfg.theme, cfg.fontSize, cfg.look || {});
+  onLanguageChange((l) => setThemeLanguage(l));
   try { await document.fonts.load(`16px "Kernel Path VGA"`); } catch (e) { /* falls back */ }   // the VGA font, from the Kernel Path vault
 
   const root = document.getElementById('app');
@@ -295,7 +330,7 @@ async function boot() {
   buildShell(root, FKEYS);
   initEditorCommands(); initFiles(); initExercises(); initOutline(); initTerminal(); initBuild(); initTests(); initJudge(); initGit(); initGuides(); initNotes(); initRevise();
   await initIrc(); initMail(); initMusic(); initSettings(); initWelcome(); initPalette(); initNewStuff(); initStart();
-  initComfort(); initProgress(); initMemviz(); initCompare(); initReference(); initSecurity(); initHabits(); appCommands();
+  initComfort(); initProgress(); initMemviz(); initDebugger(); initTracks(); initLibraries(); initCoverage(); initDrills(); initAsmCompare(); initRussian(); initCompare(); initReference(); initSecurity(); initHabits(); appCommands();
   applyComfort(cfg);
   menubar.build(MENUS);
   toolbar.build(TOOLBAR);
@@ -317,7 +352,7 @@ async function boot() {
   if (panelId && panel.views.has(panelId)) panel.show(panelId); else panel.hide();
 
   const prevChange = tabs.onChange;
-  tabs.onChange = (t) => { prevChange(t); call('state.set', { key: 'session.active', value: t ? t.id : null }); if (t && t.file) refreshGit(); };
+  tabs.onChange = (t) => { prevChange(t); call('state.set', { key: 'session.active', value: t ? t.id : null }); if (t && t.file) refreshGit(); followFile(t); };
 
   const vaultKey = (c) => JSON.stringify(c.vaults || []);
   onSettingsSaved((saved) => {

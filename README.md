@@ -13,12 +13,20 @@ standard (gcc / C17 and g++ / C++20 unless you change them in Settings). A
 `.c` file is always C and a `.cpp` file always C++; a `.h` header follows the
 switch. A `.rs` file is always Rust: see [Rust](#rust).
 
+**Colour by language** (Settings → Look, or Options → Colour by language; off
+unless you turn it on): the theme's main colour follows the switch. C is a
+lighter blue, C++ the theme's own dark blue, Rust a burnt orange, so you can
+tell at a glance which one you're in. It works in every theme except Amber
+CRT, which is one colour on purpose. Pair it with **Follow the file**
+(Settings → Language, or Options → Language): the switch then follows the tab
+in front, so a `.rs` file turns the screen orange and a `.c` file light blue.
+
 **`import std;` works.** C++23's `import std;` (the first line of every
 program in Stroustrup's *Programming: Principles and Practice*, 3rd edition,
 and of its `PPP_support.h`) needs the standard library prebuilt as a module,
 which compilers don't do by themselves ("module 'std' not found"). MHDE
 builds it the first time a lone file or the sandbox needs it (a few seconds),
-keeps it, and links it in: with clang++ and libc++ (llvm-mingw on Windows has
+keeps it, and links it in (lone files, the sandbox and the judge): with clang++ and libc++ (llvm-mingw on Windows has
 it; Ubuntu needs `libc++-dev`), or g++ 15 or newer. Older g++ hands the file
 to clang++, and a file below C++23 is built as C++23; a note says so.
 
@@ -34,16 +42,21 @@ everything when you update. MHDE and the Kernel Path Workbench install side by s
 | **Start screen** | What you see with nothing open: the C / C++ switch, New project / New file / Open, your recent files and folders, and your vaults. Help → Start screen opens it as a tab. |
 | **Command palette** | Ctrl+Shift+P: every command the menus have, found by typing a few letters, with its key beside it. |
 | **Toolbar** | The C / C++ switch, New ▾, Open, Save, Build, Run, Debug, Test, Sandbox, Judge, Guides, Commands. View → Show/hide toolbar. |
-| **New project** | File → New project: a CMake project in C (C17) or C++ (C++20), either one program or a library with tests CTest runs (plain test programs, nothing to download). Warnings on, ASan + UBSan in Debug, a `.clang-format`, a `.gitignore`, optionally `git init`. |
+| **New project** | File → New project: a CMake project in C (C17) or C++ (C++20), either one program or a library with tests CTest runs (plain test programs, nothing to download). Warnings on, ASan + UBSan in Debug, a `.clang-format`, a `.gitignore`, optionally `git init`. Or start from something real: a **command-line tool** (options, `--help`, files or standard input, exit codes), a **game window** (raylib for C/C++, macroquad for Rust), a **web server** (cpp-httplib for C++, the standard library for Rust) or **benchmarks** (built optimised, timing two ways of doing the same job). |
+| **Add a library** | File → Add a library: for C and C++, nine well-known libraries (fmt, CLI11, nlohmann/json, spdlog, cpp-httplib, doctest, Catch2, raylib, cJSON), each a pinned version that CMake downloads and builds itself on the next build: the block goes at the end of CMakeLists.txt, linked to your program, with an example to try. For Rust, `cargo add` with a crates.io search and the crates everybody uses (clap, serde, anyhow, rand, regex, rayon...) in plain words. |
 | **New file** | Ctrl+N: a program with `main`, an empty source file, a header (include guard in C, `#pragma once` in C++), or a C++ class / C module as a header + source pair. Alt+F12 (`:A` in Vim, `C-c o` in Emacs) switches between a header and its source. |
 | **Outline** | Ctrl+Shift+B: the functions, structs, classes, enums, typedefs and macros in the file, from the editor's own parse, so it works without clangd. |
 | **Build** | F9 builds with **CMake**: the build directory is `build/` next to the top `CMakeLists.txt`, the same one Neovim's `:CMakeBuild` and the notes use, Debug by default so ASan and UBSan are on. The first build configures (Alt+F9 does it on its own). Errors land in **Problems**; click one to jump there. A template error deep in `<map>` points at **your** line, with the library's notes folded under it. Alt+F8 / Alt+F7 step through them, Turbo C++ style. A `.c` or `.cpp` file outside any CMake project builds on its own with gcc or g++. |
 | **Run** | Ctrl+F9 builds the program the file belongs to and runs it in a terminal, so `std::cin` works. When AddressSanitizer or UBSan stops it, the line turns **red** in the editor with what happened under it, and it's in Problems (with where the memory was freed and allocated). "Run with arguments..." remembers them per file. |
-| **Debug** | Ctrl+Shift+D: builds the program (a CMake target, or a lone `.c` / `.cpp` file) and starts **gdb** stopped at the line your cursor is on, with LeakSanitizer switched off as note 4.03 explains. |
+| **Debug** | A visual debugger. Click left of a line number (or Ctrl+F8) for a **breakpoint**; Ctrl+Shift+D builds and runs to it (no breakpoints: it pauses at `main`). **F10** step over, **F11** step into, **Shift+F11** step out (with the value the function returned), **F5** continue, **Ctrl+F10** run to the cursor, **Shift+F5** stop. The Debug panel shows the **variables** (what changed since the last stop in yellow), the **call stack** (click a frame to look there), **watches** (`total * 2`, `v.size()`, `*p`) and your breakpoints. The program's input and output get their own terminal, so `std::cin` works. A **crash** pauses on the line that did it: a segfault, an AddressSanitizer report, a Rust panic. Stepping skips the standard library. Build → *Debug in a terminal* is the old way, gdb typed by hand. |
+| **Makefile projects** | A folder with a Makefile (and no CMakeLists.txt) is a make project: F9 runs `make`, Ctrl+F9 runs the program it made (found in the folder, `bin/` or `build/`; if there are several it asks once), the debugger debugs it, and F7 runs `make test` (or `make check`). New project → *Makefile project* makes one whose Makefile explains each rule: variables, pattern rules, `$@` and `$<`, header dependencies with `-MMD`, `.PHONY`. On OpenBSD, `gmake` is used when it's there. |
+| **Coverage** | Build → Coverage: which lines ran. In a CMake project it builds a separate `build-coverage/` and runs your tests: the Coverage panel lists each file's percentage (least covered first), and the editor marks every line with how often it ran, the ones no test reaches in red. For a single file, one run of the program, with the input you give it. gcc's gcov, or `llvm-cov gcov` for clang. |
+| **ThreadSanitizer** | Build → Run with ThreadSanitizer, or **Races** in the sandbox: data races between threads, reported on your line with the other thread's access as a note (Linux and WSL). The sandbox has a "Break it: a data race" example in C and C++, and the security lab has *Fix the data race*. |
 | **Valgrind** | Build → Run under Valgrind: memcheck on a lone file or the sandbox (built without the sanitizers, which can't share a program with Valgrind), or on a CMake target when the build type isn't Debug. Leaks, uninitialised reads, bad frees. |
 | **Tests** | F7 runs **ctest** (the library and the five solutions: 60 tests). The **Tests** sidebar ticks them off as they finish; click a test to jump to its `TEST_CASE`, ▶ to run just that one. Shift+F7 runs the `TEST_CASE` the cursor is in. |
 | **Projects** | The Tests sidebar lists P01-P05. ▶ builds your **stub** and runs its tests: "3/9" means three test cases pass so far. ? opens the project note, ☼ peeks at the solution (it asks first). A test file's Shift+F7 runs against your stub, not the solution. |
 | **Sandbox** | F4. A scratch file for the language you're in: C (gcc or clang, C89-C23) or C++ (g++ or clang++, C++17/20/23), each with its own file, warnings and sanitizers on, and examples. C++: references, RAII, move semantics, smart pointers, the STL, and "break it" (use after free, a dangling reference into a vector, one past the end, a missing virtual destructor, signed overflow, a leak). C: pointers and arrays, structs and malloc, safe strings, qsort, scanf, and "break it" (use after free, stack buffer overflow, one past the end of malloc, double free, a pointer to a dead local, signed overflow, a leak, and an uninitialised read only **Valgrind** catches). **Assembly** shows what the compiler made of it, Compiler Explorer style: directives stripped, names demangled, and the instructions from the line your cursor is on highlighted. |
+| **Compare** | In the sandbox, **Compare** shows the assembly two ways side by side: gcc against clang, or -O0 against -O2 (watch a loop fold into its answer), with the instruction count of each function and which ones were inlined away. |
 | **Judge** | F8, for Phase 5 and Codeforces/LeetCode, in C or C++. Paste the sample input and expected output, F8 again: **AC**, **WA** (with the first differing token), **TLE**, **RE** per case, timed, compiled with -O2 like a judge. "New problem..." starts `cp/problems/<name>.cpp` from `cp/template.cpp`. Cases are remembered per file. |
 | **Analysis** | Ctrl+Shift+K runs **clang-tidy** (with `build/compile_commands.json`), Ctrl+Shift+U runs **cppcheck** (note 4.04), as C for `.c` files. Findings go to Problems. Ctrl+Shift+O formats with clang-format (through clangd, or clang-format itself when clangd is off). |
 | **DOS** | Tools → DOS retro track: compile the open file with Open Watcom (`owcc -bt=dos`) and run it in DOSBox-X (note 0.4), if you've installed them. |
@@ -69,8 +82,8 @@ retro look.
 
 ## The course vaults
 
-Three Obsidian vaults come with the app, in `vaults/`: **CPP-Path** (C++),
-**C-Path** (C) and **Rust-Path** (Rust, 52 notes), a phase-by-phase course each, with runnable examples, check
+Four Obsidian vaults come with the app, in `vaults/`: **CPP-Path** (C++),
+**C-Path** (C), **Rust-Path** (Rust, 52 notes) and **Russian-Path** (the Russian language), a phase-by-phase course each, with runnable examples, check
 yourself questions (they become flashcards), cheat sheets, phase gates and a
 light Star Wars theme. Open either folder in Obsidian, or just start the app:
 
@@ -93,17 +106,18 @@ Switch to **Rust** and the same keys do the Rust thing:
 | **Build / Run** (F9, Ctrl+F9) | a Cargo project (`cargo build`, `cargo run`), or a lone `.rs` file with `rustc --edition 2024`. Errors land in Problems with their code (`E0382`) and the labelled lines under them; **?** on one runs `rustc --explain`. A panic is a red line, like an ASan report. |
 | **Tests** (F7) | `cargo test`: the Tests sidebar lists every `#[test]`, ▶ runs one, click to jump to it. |
 | **Analysis** | Ctrl+Shift+K runs **clippy**; Ctrl+Shift+O formats with **rustfmt**. **rust-analyzer** gives completion, errors as you type, hover, go to definition and rename. |
-| **Debug** | rust-gdb at the cursor's line. |
+| **Debug** | the same visual debugger, through rust-gdb: a `Vec` or `String` shows its contents, and a panic pauses on your line. |
 | **Sandbox** | a scratch `.rs` with 14 examples (ownership, borrowing, `Option`/`Result`, traits, iterators, and "break it": index out of range, overflow, `unwrap` on `None`...), and its **assembly**. |
 | **Judge** | `.rs` solutions, built with `rustc -O`. |
-| **New project** | a Cargo binary or library with tests. |
-| **Exercises** | eight Rust exercises, from first functions to ownership, enums, errors, traits and I/O. |
+| **New project** | a Cargo binary or library with tests, or a command-line tool, a game window (macroquad), a web server or benchmarks. File → Add a library adds crates with `cargo add`. |
+| **Exercises** | twenty Rust exercises: first functions, ownership, structs and enums, errors, collections, traits, I/O, then strings, iterator chains, closures, lifetimes, generics, HashMap, `?` with your own error type, modules and privacy, pattern matching, Box/Rc/RefCell, threads, and **fixing the borrow checker's complaints** (paste in code that doesn't compile, read the error, fix it). |
+| **Projects** | R01-R05 (word frequency, a to-do list, a bank ledger, a route planner, a packet parser): the vault's `_code` is a Cargo workspace with your starter code (`todo!()` where the work goes) and the solutions. *Copy the vault's code* puts it in `~/rust-path`; the Tests sidebar lists the projects, ▶ runs yours ("3/10"), Shift+F7 runs the `#[test]` under the cursor, ☼ peeks at the solution. |
 
 The **Rust-Path** vault: Phase 0 (setup, Cargo, reading errors), 1 (the
 basics), 2 (ownership and borrowing), 3 (structs, enums, traits, generics,
 lifetimes), 4 (collections, iterators, closures, `Box`/`Rc`/`RefCell`, modules, tests, clippy), 5 (algorithms)
 and 6 (systems and security: threads, channels, `Mutex` and `Arc`, `unsafe`, calling C, fuzzing), cheat sheets,
-phase gates and five projects. Every example compiles (or doesn't, on
+phase gates and five projects, each with a note, hints one at a time, and a boss test. Every example compiles (or doesn't, on
 purpose, and says so).
 
 Rust comes from **rustup**: `bash scripts/setup-ubuntu.sh --with-rust` on
@@ -118,7 +132,11 @@ autism, or just tired). All built in; all optional.
 
 | Part | What it does |
 |---|---|
-| **Exercises** | Learn on the toolbar. 28 exercises in five tracks: C basics (functions, loops, arrays, strings, pointers, malloc/realloc/free, structs, input and output), C++ basics (string and vector, a first class, the standard library, algorithms and lambdas), the **security lab** (fix a buffer overflow, integer overflow, use-after-free, a format-string bug, and explain each in your own words) and **capture the flag** (four local puzzles: find a password with `strings`, pull one out with gdb, exploit an overflow, exploit integer wrap-around) and Rust (see [Rust](#rust)). Your file opens beside the steps; only the current step is open; **F7** checks it with the sanitizers on and says exactly what came back ("got 4, expected 5"). Hints one at a time; the solution only if you ask. Files live in `~/workbench-exercises`. |
+| **Exercises** | Learn on the toolbar. 55 exercises in seven tracks: C basics (functions, loops, arrays, strings, pointers, malloc/realloc/free, structs, input and output), C++ basics (string and vector, a first class, the standard library, algorithms and lambdas), the **security lab** (fix a buffer overflow, integer overflow, use-after-free, a format-string bug, and explain each in your own words) and **capture the flag** (four local puzzles: find a password with `strings`, pull one out with gdb, exploit an overflow, exploit integer wrap-around) and Rust (see [Rust](#rust)). Your file opens beside the steps; only the current step is open; **F7** checks it with the sanitizers on and says exactly what came back ("got 4, expected 5"). Hints one at a time; the solution only if you ask. Files live in `~/workbench-exercises`. |
+| **Build a real thing** | Learn → *Build a real thing*: five programs you'll actually use, built a milestone at a time, in **C, C++ or Rust**: `count` (a word counter like wc, with options and errors), `todo` (a to-do list saved between runs), `adventure` (a text adventure), `kv` (a key-value store written as an append-only log, with compaction) and `jsonq` (a hand-written JSON parser with paths: `jsonq .users[0].name < data.json`). Each is a real project in `~/mhde-builds/<name>-<lang>` (a CMakeLists.txt or Cargo.toml, so F9, Ctrl+F9 and the debugger work on it). **F7** runs the milestone's tests: your program run the way a person would (arguments, typed input, files in the folder), with what it printed next to what it should, its exit code and its error messages. Hints come one at a time; ☼ shows a finished version if you really need it. When the last milestone passes, **Install it** builds it optimised and puts it on your PATH (`~/.local/bin`, or MHDE's `mybin` on Windows). Then build the same thing in the next language. |
+| **Port it** | Learn → *Port it*: three working C programs (a Caesar cipher, number statistics with realloc and qsort, an RPN calculator) to write again in C++ or Rust. The C code is on the page (and opens in the sandbox); the same tests check that your version behaves exactly like it: output, errors, exit codes. The quickest way to feel what each language does for you. |
+| **Exercise of the day** | At the top of Learn and on the start screen: one exercise a day, the same all day. One you started and left comes first; then one you finished a week or more ago, to do again from memory (spaced practice; your old file is kept as a backup); then the next new one in your language. No streaks. |
+| **Predict the output** | Learn → Predict the output: 26 short C and C++ programs built around the classic surprises (integer division, signed meets unsigned, sizeof an array parameter, precedence, switch fall-through, 0.1 + 0.2, references, `auto` vs `auto&`, virtual or not, destruction order, `map[]` inserting, lambda captures, overloads...). Write what you think it prints; it's compiled and run for real with your compiler, then the explanation says why. Unseen and missed ones come first; your score is kept. |
 | **Progress map** | Every topic as boxes (not started, started, done) and what you did on each of the last four weeks. No streaks, nothing to lose. |
 | **Focus mode** | Ctrl+Shift+G: name the one thing, choose 10, 25 or 45 minutes (or no timer). Everything else hides, messages wait in the inbox. When time's up it asks gently; a break has a countdown and a few ideas. |
 | **Where was I?** | Your last file and line, the last build or test, the exercise and step, and the note you left ("next I'll..."): on the start screen, in Learn, and by itself when you come back after a few hours. |
@@ -126,14 +144,25 @@ autism, or just tired). All built in; all optional.
 | **Plain-words errors** | A **?** on every problem in Problems (and in exercise results) explains it the same way every time: what happened, why, what to try. Compiler, linker, AddressSanitizer, UBSan, LeakSanitizer and Valgrind messages. |
 | **Your mistakes** | Revise has a fourth deck made from the mistakes you actually make: the ones you meet most come back most. |
 | **Memory view** | Learn → Visualise memory: runs a program under gdb one line at a time and draws each function's variables as boxes, pointers as arrows (into another variable, onto the heap, or NULL), what changed since the last step highlighted. ← and → step back and forth. Works on the sandbox, exercises and your own small programs. |
-| **C vs C++** | Eight jobs written both ways side by side (strings, a growing array, struct vs class, who frees memory, errors, generic code, sorting), each opening in the sandbox. |
-| **Reference** | Ctrl+Shift+H: the C library and C++ standard library essentials built in, each with its pitfall and a security note, plus man pages in a tab. No browser, no rabbit hole. |
+| **C, C++ and Rust** | Eight jobs written three ways side by side (reading input, strings, a growing array, struct vs class vs module privacy, who frees memory, errors, generic code, sorting), with what each language does for you, each opening in the sandbox. |
+| **Reference** | Ctrl+Shift+H: the C library, C++ standard library and Rust essentials (Vec, String, Option, Result, `?`, HashMap, Rc, Arc, Mutex, traits, lifetimes...; in a `.rs` file the Rust entry comes first) built in, each with its pitfall and a security note, plus man pages in a tab. No browser, no rabbit hole. |
 | **Hardening** | Security → Hardening: which protections a program has (PIE, NX, stack canary, RELRO, FORTIFY_SOURCE), what each stops and the flag that turns it on, and the sandbox program built three ways (everything off, your compiler's defaults, hardened) side by side. |
 | **Binary inspector** | Security → Inspect a binary: overview, sections, symbols, strings and disassembly (click a function). |
 | **Fuzzing** | Security → Fuzz this file: builds an `LLVMFuzzerTestOneInput` target with clang, libFuzzer, ASan and UBSan, and runs it; a crash lands in Problems and the input that did it is kept (shown as hex, and replayable). It can write the target for the function under the cursor. Needs `libclang-rt-dev` (the setup script installs it). |
 | **Secure coding** | Security → Secure-coding check: clang-tidy's CERT rules. In the editor, `gets`, `strcpy`, `sprintf`, `system`, `rand`... are underlined with why and what to use instead. |
 | **Checkpoints** | The Checkpoint button saves everything as it is (git without the staging, noting whether the build was green); Git → Go back returns to any checkpoint after saving the present, so nothing is ever lost. |
 | **Journal and tests** | Learn → Project journal: `JOURNAL.md` with today's heading (Did, Learned, Stuck on, Next; the Next line feeds "Where was I?"). Learn → Write a test for this function: a test file for the function under the cursor, added to CMake. |
+
+## Learning Russian
+
+Not code, but the same way of learning. Learn → **Russian** opens a trainer:
+
+- **Alphabet**: a letter, pick its sound (or the other way round), the letters you miss coming back more often. The "false friends" (В, Н, Р, С, У, Х) get their own warnings.
+- **Words**: 214 everyday words with their stress marked (greetings, people, numbers, time, food, places, verbs, and the words a programmer needs: оши́бка, переме́нная, указа́тель...), by topic. First Russian to English; once you know a word, English to Russian, typed. Spaced repetition: a word you get right comes back after 1, 2, 4, 8, 16 days; a miss comes back today.
+- **Type it**: copy Russian words to learn to type Cyrillic. No Russian keyboard needed: with *phonetic typing* on, `privet` becomes `привет` as you type.
+- 🔊 says each word aloud when the computer has a Russian voice (Windows: Settings → Time & language → Speech → Add voices → Russian).
+
+The **Russian-Path** vault is the course: the alphabet and sounds (stress, vowel reduction), first words, gender, plurals, numbers, the six cases one at a time, verbs (the two present-tense patterns, past, aspect, future, verbs of motion), and everyday Russian (the café, getting around, time, and Russian for programmers), with cheat sheets and phase gates. Every question and cheat-sheet row is a flashcard in Revise. Guides → Get new course notes adds it if you already have the others.
 
 ## Install
 
@@ -252,7 +281,15 @@ its project publishes:
 | Rust (rustup) | rustc, cargo, clippy, rustfmt and rust-analyzer, the GNU toolchain (skip it with `-NoRust`; if it can't download, the rest works without it) |
 
 then the app and its Electron window, and puts **McFez's HomeBrew Development Environment (MHDE)
-(Windows)** in the Start menu. The shortcut starts `electron.exe` directly,
+(Windows)** in the Start menu.
+
+**Your PATH is set for you.** The tool folders are added to the end of your
+*user* PATH (no administrator rights), with `RUSTUP_HOME` and `CARGO_HOME`, so
+`clang++`, `gcc`, `gdb`, `cmake`, `ninja`, `git` and `cargo` work in any new
+Command Prompt, PowerShell or VS Code window, not only in MHDE. Things you
+already had on PATH (your own Node.js, Git or Python) still come first, and
+so do Windows' own commands. Running the installer again doesn't add them
+twice; *Uninstall* takes them off again. `-NoPath` leaves your PATH alone. The shortcut starts `electron.exe` directly,
 with no script in between, so it works where group policy blocks Windows
 Script Host. Downloads go through the proxy with your
 Windows sign-in; if one is blocked, the installer says where to download it
@@ -364,7 +401,7 @@ Put a file on one side and a guide on the other. Shift+click a note in Guides (o
 | F4 | C++ sandbox | F8 | Judge (again: run the cases) |
 | F5 / Ctrl+` | Terminal | F9 | Build |
 | Alt+F9 | CMake configure | Ctrl+F9 | Build and run |
-| Ctrl+Shift+D | gdb, stopped at this line | Alt+F8 / Alt+F7 | Next / previous problem |
+| Ctrl+Shift+D | Debug (then F10 / F11 / Shift+F11 / F5; Ctrl+F8 breakpoint) | Alt+F8 / Alt+F7 | Next / previous problem |
 | F12 / Shift+F12 | Definition / references | Ctrl+Shift+O | Format the file |
 | Ctrl+Shift+G | Focus mode | F7 (in an exercise) | Check the exercise |
 | Ctrl+Shift+K | clang-tidy | Ctrl+Shift+U | cppcheck |

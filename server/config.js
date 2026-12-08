@@ -51,6 +51,8 @@ function copyMissing(from, to) {
   let copied = 0, kept = 0;
   fs.mkdirSync(to, { recursive: true });
   for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+    // build output (a Cargo target/, CMake's build/) isn't part of a vault
+    if (e.isDirectory() && ['target', 'build', '.git', 'node_modules'].includes(e.name)) continue;
     const a = path.join(from, e.name), b = path.join(to, e.name);
     if (e.isDirectory()) { const r = copyMissing(a, b); copied += r.copied; kept += r.kept; }
     else if (e.isFile()) {
@@ -75,7 +77,7 @@ function defaults() {
   const workspace = firstExisting([path.join(HOME, 'cpp-path'), path.join(APP_PARENT, 'cpp-path'), path.join(HOME, 'src')]) || HOME;
   return {
     theme: 'blue',
-    look: { palette: 'soft', retroFont: 'vga' },   // soft | vga colours; vga | modern font in the retro themes
+    look: { palette: 'soft', retroFont: 'vga', langColours: false },   // soft | vga colours; vga | modern font in the retro themes; colour by language (C light blue, C++ blue, Rust orange)
     language: 'cpp',             // cpp | c: what new files, the sandbox and the judge start as
     keymap: 'vim',               // vim | standard | emacs (the vault's editor is Neovim, note 0.3)
     fontSize: 16,
@@ -83,7 +85,7 @@ function defaults() {
     folders: [],                 // more folders shown in Files next to the workspace
     vault: null,                 // old single-vault setting; kept in step with vaults[0]
     vaults: [],                  // [{ path, name }]: every notes vault shown in Guides
-    editor: { autosave: false, wrap: false, snippets: true, banned: true },   // banned: underline gets, strcpy... in C and C++
+    editor: { autosave: false, wrap: false, snippets: true, banned: true, followFile: false },   // followFile: the language switch follows the tab in front   // banned: underline gets, strcpy... in C and C++
     exercisesDir: '~/workbench-exercises',
     // comfort: calmer for ADHD / autistic brains (and everyone else)
     comfort: {

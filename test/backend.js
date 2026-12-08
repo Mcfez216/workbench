@@ -546,6 +546,12 @@ async function test(name, fn) {
     const d = await call('build.build', { file: drill });
     assert.strictEqual(d.code, 0, JSON.stringify(d.problems));
     assert.strictEqual(require('child_process').execFileSync(d.exe, { encoding: 'utf8' }), '3 42\n');
+    // the judge (F8) too: import std; with -O2, cases judged
+    const sol = path.join(dir, 'sum.cpp');
+    fs.writeFileSync(sol, 'import std;\nint main() { long long a, b; std::cin >> a >> b; std::cout << a + b << "\\n"; }\n');
+    const j = await call('cp.judge', { file: sol, cases: [{ input: '2 3\n', expected: '5\n' }, { input: '10 -4\n', expected: '6\n' }] });
+    assert.ok(j.compiled, JSON.stringify(j.problems));
+    assert.deepStrictEqual(j.results.map((x) => x.verdict), ['AC', 'AC']);
     // a commented-out import doesn't count; a plain #include program is untouched
     fs.writeFileSync(hello, '// import std;\n#include <iostream>\nint main() { std::cout << "plain\\n"; }\n');
     const p = await call('build.build', { file: hello });
@@ -618,15 +624,296 @@ async function test(name, fn) {
     fs.rmSync(work, { recursive: true, force: true });
   });
 
+  await test('rust projects: R01-R05 from the vault, your stub fails, the solution passes, one test at a time, the notes are there', async () => {
+    if (!require('./../server/platform').which('cargo')) { console.log('        (skipped: no cargo)'); return; }
+    const from = path.join(__dirname, '..', 'vaults', 'Rust-Path', '_code');
+    const ws = path.join(HOME, 'rust-path');
+    const cp = await call('files.copyDir', { from, to: ws });
+    assert.strictEqual(cp.copied, 28, `copied ${cp.copied}`);
+    assert.ok(!fs.existsSync(path.join(ws, 'target')));
+    // from a file inside a project, the sidebar still finds the workspace
+    const lib = path.join(ws, 'projects', 'r01_word_frequency', 'src', 'lib.rs');
+    const r = await call('cmake.root', { file: lib });
+    assert.strictEqual(r.kind, 'cargo');
+    const l = await call('projects.list', { root: r.root });
+    assert.deepStrictEqual(l.projects.map((p) => p.label), ['R01 word frequency', 'R02 todo list', 'R03 bank ledger', 'R04 route planner', 'R05 packet parser']);
+    const p1 = l.projects[0];
+    assert.deepStrictEqual(p1.stubFiles, [lib]);
+    assert.match(p1.tests[0], /tests[\\/]r01_word_frequency\.rs$/);
+    assert.match(p1.solutionFiles[0], /solutions[\\/]r01_word_frequency[\\/]src[\\/]lib\.rs$/);
+    // the stub: it builds, and every test fails, pointing at its todo!()
+    const a = await call('projects.run', { root: r.root, id: 'r01_word_frequency' });
+    assert.strictEqual(a.built, true);
+    assert.deepStrictEqual(a.summary, { passed: 0, failed: 10, total: 10 });
+    assert.ok(a.problems.some((x) => x.file === lib), JSON.stringify(a.problems.slice(0, 2)));
+    // write the solution in: all pass; one test on its own
+    fs.copyFileSync(p1.solutionFiles[0], lib);
+    const b = await call('projects.run', { root: r.root, id: 'r01_word_frequency' });
+    assert.deepStrictEqual(b.summary, { passed: 10, failed: 0, total: 10 });
+    const one = await call('projects.run', { root: r.root, id: 'r01_word_frequency', testName: 'ties_are_alphabetical' });
+    assert.deepStrictEqual(one.summary, { passed: 1, failed: 0, total: 1 });
+    // a stub that doesn't compile says so
+    fs.writeFileSync(lib, 'pub fn words( {\n');
+    const c = await call('projects.run', { root: r.root, id: 'r01_word_frequency' });
+    assert.strictEqual(c.built, false);
+    // plain cargo test (F7) runs the solutions only: they all pass
+    const t = await call('ctest.run', { root: ws });
+    assert.strictEqual(t.summary.failed, 0);
+    assert.strictEqual(t.summary.total, 44);
+    // each project has its note
+    const notes = fs.readdirSync(path.join(__dirname, '..', 'vaults', 'Rust-Path', 'Projects'));
+    for (const p of l.projects) assert.ok(notes.some((n) => n.toUpperCase().startsWith(p.label.split(' ')[0] + ' ')), p.label);
+  });
+
+  await test('debugger: breakpoints, typing into the program, step into and out, variables, watches, a crash stops on its line; Rust too', async () => {
+    const dir = fs.mkdtempSync(path.join(HOME, 'dbg-'));
+    const file = path.join(dir, 'prog.cpp');
+    fs.writeFileSync(file, '#include <iostream>\n#include <string>\n#include <vector>\n\nint square(int x)\n{\n    int y = x * x;\n    return y;\n}\n\nint main()\n{\n    std::vector<int> v{1, 2, 3};\n    std::string name;\n    std::cin >> name;\n    int total = 0;\n    for (int n : v) {\n        total += square(n);\n    }\n    std::cout << name << " " << total << "\\n";\n    int* p = nullptr;\n    if (name == "crash") *p = 1;\n    return 0;\n}\n');
+    const paused = () => waitFor('dbg.paused', () => true, 60000);
+    await call('dbg.setBreakpoints', { file, lines: [18] });
+    let w = paused();
+    const r = await call('dbg.start', { file });
+    assert.ok(r.ok, JSON.stringify(r).slice(0, 400));
+    if (r.terminal) setTimeout(() => call('pty.write', { id: r.terminal, data: 'ana\r' }), 800);
+    let p = await w;
+    assert.strictEqual(p.line, 18);
+    assert.match(p.reason, /breakpoint/);
+    const val = (n) => (p.locals.find((x) => x.name === n) || {}).value;
+    assert.strictEqual(val('total'), '0');
+    assert.match(val('name'), /"ana"/);
+    assert.match(val('v'), /\{1, 2, 3\}/);
+    assert.ok(!p.locals.some((x) => /^__/.test(x.name)), 'no compiler helpers');
+    await call('dbg.setWatches', { list: ['total + 100', 'nothere'] });
+    w = paused(); await call('dbg.resume', { how: 'step' }); p = await w;
+    assert.strictEqual(p.func, 'square');
+    assert.strictEqual(p.locals.find((x) => x.name === 'x').arg, true);
+    w = paused(); await call('dbg.resume', { how: 'finish' }); p = await w;
+    assert.match(p.reason, /gave back 1/);
+    assert.deepStrictEqual(p.watches[0], { expr: 'total + 100', value: '100' });
+    assert.match(p.watches[1].error, /nothere/);
+    // looking at main's frame from inside square: main's variables
+    w = paused(); await call('dbg.resume', { how: 'step' }); p = await w;
+    if (p.func === 'square') { w = paused(); await call('dbg.selectFrame', { level: 1 }); p = await w; assert.ok(p.locals.some((x) => x.name === 'total')); w = paused(); await call('dbg.resume', { how: 'finish' }); await w; }
+    await call('dbg.setBreakpoints', { file, lines: [] });
+    const ended = waitFor('dbg.ended', () => true, 30000);
+    await call('dbg.resume', { how: 'continue' });
+    assert.strictEqual((await ended).code, 0);
+    // a crash: no breakpoints, so it pauses at main first; then the segfault stops on its line
+    w = paused();
+    const r2 = await call('dbg.start', { file });
+    await w;
+    if (r2.terminal) setTimeout(() => call('pty.write', { id: r2.terminal, data: 'crash\r' }), 300);
+    w = paused(); await call('dbg.resume', { how: 'continue' }); p = await w;
+    assert.strictEqual(p.crashed, true);
+    assert.strictEqual(p.line, 22);
+    assert.match(p.reason, /segmentation fault/);
+    await call('dbg.stop', {});
+    // Rust: rust-gdb shows a Vec's contents; a panic stops on your line
+    if (require('./../server/platform').which('rustc')) {
+      const rs = path.join(dir, 'prog.rs');
+      fs.writeFileSync(rs, 'fn total(v: &[i32]) -> i32 {\n    let mut sum = 0;\n    for x in v {\n        sum += x;\n    }\n    sum\n}\n\nfn main() {\n    let v = vec![1, 2, 3];\n    let t = total(&v);\n    println!("{t}");\n    let empty: Vec<i32> = Vec::new();\n    println!("{}", empty[0]);\n}\n');
+      await call('dbg.setBreakpoints', { file: rs, lines: [11] });
+      w = paused();
+      assert.ok((await call('dbg.start', { file: rs })).ok);
+      p = await w;
+      assert.match((p.locals.find((x) => x.name === 'v') || {}).value, /1, 2, 3/);
+      w = paused(); await call('dbg.resume', { how: 'step' }); p = await w;
+      assert.match(p.func, /total/);
+      await call('dbg.setBreakpoints', { file: rs, lines: [] });
+      w = paused(); await call('dbg.resume', { how: 'continue' }); p = await w;
+      assert.match(p.reason, /panicked/);
+      assert.strictEqual(p.line, 14);
+      await call('dbg.stop', {});
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  await test('build a real thing: a project, the starter fails, the finished program passes every milestone, install puts it on PATH; Rust too', async () => {
+    const tl = await call('tracks.list');
+    assert.deepStrictEqual(tl.map((t) => t.id), ['count', 'todo', 'adventure', 'kv', 'jsonq', 'port-caesar', 'port-stats', 'port-rpn']);
+    assert.deepStrictEqual(Object.keys(tl[5].langs), ['cpp', 'rust'], 'a port is to C++ or Rust');
+    const o = await call('tracks.open', { id: 'count', lang: 'c' });
+    assert.ok(fs.existsSync(path.join(path.dirname(path.dirname(o.main)), 'CMakeLists.txt')));
+    const a = await call('tracks.check', { id: 'count', lang: 'c' });
+    assert.strictEqual(a.compiled, true);
+    assert.strictEqual(a.passed, false);
+    assert.strictEqual(a.milestone, 0);
+    assert.match(a.results[0].fails[0].cmd, /^count -l/);
+    // the finished version: milestone after milestone
+    fs.copyFileSync(path.join(__dirname, '..', 'server', 'tracks', 'count', 'solution.c'), o.main);
+    let r;
+    for (let i = 0; i < 5; i++) { r = await call('tracks.check', { id: 'count', lang: 'c' }); assert.strictEqual(r.passed, true, JSON.stringify(r.results).slice(0, 500)); assert.strictEqual(r.milestone, i); }
+    assert.strictEqual(r.finished, true);
+    const g = await call('tracks.get', { id: 'count', lang: 'c' });
+    assert.strictEqual(g.reached, 5);
+    const ins = await call('tracks.install', { id: 'count', lang: 'c' });
+    assert.ok(ins.ok);
+    assert.strictEqual(require('child_process').execFileSync(ins.path, ['-w'], { input: 'one two three\n', encoding: 'utf8' }), '3\n');
+    // a compile error is a compile error
+    fs.writeFileSync(o.main, 'int main(void) { return x; }\n');
+    const bad = await call('tracks.check', { id: 'count', lang: 'c' });
+    assert.strictEqual(bad.compiled, false);
+    assert.ok(bad.problems.some((p) => p.severity === 'error'));
+    if (require('./../server/platform').which('cargo')) {
+      const ro = await call('tracks.open', { id: 'kv', lang: 'rust' });
+      fs.copyFileSync(path.join(__dirname, '..', 'server', 'tracks', 'kv', 'solution.rs'), ro.main);
+      const rr = await call('tracks.check', { id: 'kv', lang: 'rust' });
+      assert.strictEqual(rr.passed, true, JSON.stringify(rr).slice(0, 500));
+    }
+  });
+
+  await test('exercise of the day: the same all day; an exercise you started and left comes first', async () => {
+    const a = await call('exercises.today');
+    const b = await call('exercises.today');
+    assert.strictEqual(a.id, b.id);
+    assert.ok(a.title && a.reason);
+    // a fresh pick tomorrow: pretend the stored pick is old, after starting one
+    const progFile = path.join(HOME, '.local', 'share', 'cpp-path-workbench', 'exercises', 'progress.json');
+    const p = JSON.parse(fs.readFileSync(progFile, 'utf8'));
+    p.today.date = '2000-01-01';
+    p.exercises['rs-closures'] = { step: 1, done: false, attempts: 2, reflections: {}, updated: Date.now() + 1000 };
+    fs.writeFileSync(progFile, JSON.stringify(p));
+    const c = await call('exercises.today');
+    assert.strictEqual(c.id, 'rs-closures');
+    assert.match(c.reason, /finish it/);
+  });
+
+  await test('libraries and templates: add fmt to CMakeLists.txt (once), pick a target, popular crates; a command-line tool, a game, a web server, benchmarks', async () => {
+    const cpp = await call('libs.list', { lang: 'cpp' });
+    assert.ok(['fmt', 'cli11', 'json', 'httplib', 'raylib'].every((id) => cpp.recipes.some((r) => r.id === id)));
+    assert.ok((await call('libs.list', { lang: 'c' })).recipes.some((r) => r.id === 'cjson'));
+    assert.ok((await call('libs.list', { lang: 'rust' })).crates.some((c) => c.name === 'clap'));
+    const dir = fs.mkdtempSync(path.join(HOME, 'libs-'));
+    fs.writeFileSync(path.join(dir, 'CMakeLists.txt'), 'cmake_minimum_required(VERSION 3.16)\nproject(x CXX)\nadd_executable(app main.cpp)\n');
+    const a = await call('libs.addCmake', { root: dir, id: 'fmt' });
+    assert.strictEqual(a.target, 'app');
+    const cm = fs.readFileSync(path.join(dir, 'CMakeLists.txt'), 'utf8');
+    assert.match(cm, /FetchContent_Declare\(fmt GIT_REPOSITORY https:\/\/github\.com\/fmtlib\/fmt\.git\n\s+GIT_TAG 12\.2\.1 GIT_SHALLOW TRUE\)/);
+    assert.match(cm, /target_link_libraries\(app PRIVATE fmt::fmt\)/);
+    assert.strictEqual((await call('libs.addCmake', { root: dir, id: 'fmt' })).already, true);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'CMakeLists.txt'), 'utf8'), cm, 'not added twice');
+    const j = await call('libs.addCmake', { root: dir, id: 'json' });
+    assert.match(fs.readFileSync(path.join(dir, 'CMakeLists.txt'), 'utf8'), /URL_HASH SHA256=[0-9a-f]{64}/);
+    assert.ok(j.ok);
+    fs.appendFileSync(path.join(dir, 'CMakeLists.txt'), 'add_executable(tool tool.cpp)\n');
+    const t = await call('libs.addCmake', { root: dir, id: 'spdlog' });
+    assert.deepStrictEqual(t.choices, ['app', 'tool']);
+    // the new kinds of project
+    for (const [lang, kind, has] of [['c', 'cli', /unknown option/], ['cpp', 'game', /raylib/], ['cpp', 'web', /httplib/], ['rust', 'web', /TcpListener/], ['rust', 'game', /macroquad/], ['cpp', 'bench', /bench\(/], ['rust', 'bench', /black_box/]]) {
+      const r = await call('project.create', { dir, name: `p_${lang}_${kind}`, lang, kind, git: false });
+      assert.match(fs.readFileSync(r.main, 'utf8'), has, `${lang} ${kind}`);
+      if (kind === 'game' && lang !== 'rust') assert.doesNotMatch(fs.readFileSync(path.join(r.root, 'CMakeLists.txt'), 'utf8'), /fsanitize=address/, 'no ASan for a game');
+      if (kind === 'bench' && lang !== 'rust') assert.match(fs.readFileSync(path.join(r.root, 'CMakeLists.txt'), 'utf8'), /set\(CMAKE_BUILD_TYPE Release\)/);
+      if (lang === 'rust' && kind === 'game') assert.match(fs.readFileSync(path.join(r.root, 'Cargo.toml'), 'utf8'), /macroquad = "0\.4"/);
+    }
+    await assert.rejects(call('project.create', { dir, name: 'p_c_web', lang: 'c', kind: 'web', git: false }), /C\+\+ or Rust/);
+    // a command-line tool builds and runs as it says
+    const own = fs.mkdtempSync(path.join(HOME, 'tool-'));   // not under the folder with the other CMakeLists.txt
+    const cli = await call('project.create', { dir: own, name: 'mytool', lang: 'cpp', kind: 'cli', git: false });
+    const b = await call('build.build', { file: cli.main });
+    assert.strictEqual(b.code, 0, JSON.stringify(b.problems).slice(0, 400));
+    const exe = path.join(cli.root, 'build', 'mytool');
+    assert.strictEqual(require('child_process').execFileSync(exe, ['-nu'], { input: 'hi\n', encoding: 'utf8' }), '     1  HI\n');
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(own, { recursive: true, force: true });
+  });
+
+  await test('coverage: one run of a file (with input) marks what ran; a CMake project\'s tests show what they reach', async () => {
+    const dir = fs.mkdtempSync(path.join(HOME, 'cov-'));
+    const file = path.join(dir, 'grade.c');
+    fs.writeFileSync(file, '#include <stdio.h>\n\nint main(void)\n{\n    int score = 0;\n    if (scanf("%d", &score) != 1)\n        return 1;\n    if (score >= 50)\n        puts("pass");\n    else\n        puts("fail");\n    return 0;\n}\n');
+    const r = await call('coverage.run', { file, input: '70\n' });
+    assert.ok(r.ok, JSON.stringify(r).slice(0, 300));
+    const f = r.files[0];
+    assert.strictEqual(f.file, file);
+    assert.ok(f.lines[9] >= 1, 'puts("pass") ran');
+    assert.strictEqual(f.lines[11], 0, 'puts("fail") never ran');
+    assert.strictEqual(f.lines[7], 0, 'the early return never ran');
+    assert.ok(f.percent > 50 && f.percent < 100, String(f.percent));
+    // the fixture project: its tests call add, sub and square
+    const p = await call('coverage.run', { file: LIB });
+    assert.ok(p.ok, JSON.stringify(p).slice(0, 400));
+    assert.strictEqual(p.kind, 'project');
+    const lib = p.files.find((x) => x.file === LIB);
+    assert.ok(lib, p.files.map((x) => x.file).join(', '));
+    assert.strictEqual(lib.percent, 100);
+    assert.ok(!p.files.some((x) => /build-coverage|_deps/.test(x.file)));
+    fs.rmSync(path.join(PROJ, 'build-coverage'), { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  await test('Makefile projects: F9 runs make, F7 runs make test, the program it made is found, and the debugger can use it', async () => {
+    for (const lang of ['c', 'cpp']) {
+      const dir = fs.mkdtempSync(path.join(HOME, 'mk-'));
+      const r = await call('project.create', { dir, name: 'hello_make', lang, kind: 'makefile', git: false });
+      assert.ok(fs.existsSync(path.join(r.root, 'Makefile')) && !fs.existsSync(path.join(r.root, 'CMakeLists.txt')));
+      assert.match(fs.readFileSync(path.join(r.root, 'Makefile'), 'utf8'), /^\t\$\(CC{0,2}X{0,2}\) \$\(LDFLAGS\)/m, 'recipes start with a tab');
+      const root = await call('cmake.root', { file: r.main });
+      assert.strictEqual(root.kind, 'make');
+      const b = await call('build.build', { file: r.main });
+      assert.strictEqual(b.code, 0, JSON.stringify(b.problems).slice(0, 400));
+      assert.strictEqual(b.kind, 'make');
+      const exe = path.join(r.root, 'build', 'hello_make');
+      assert.match(require('child_process').execFileSync(exe, { encoding: 'utf8' }), /Hello/);
+      const tl = await call('ctest.list', { root: root.root });
+      assert.deepStrictEqual(tl.tests.map((t) => t.name), ['make test']);
+      const tr = await call('ctest.run', { root: root.root });
+      assert.strictEqual(tr.summary.failed, 0);
+      const tg = await call('cmake.targets', { root: root.root });
+      assert.deepStrictEqual(tg.targets.map((t) => t.name), ['build/hello_make']);
+      const d = await call('cmake.debug', { file: r.main, prepare: true });
+      assert.ok(d.ok && d.exe === exe, JSON.stringify(d).slice(0, 300));
+      // a compile error lands in Problems
+      fs.appendFileSync(r.main, '\nint broken( { \n');
+      const bad = await call('build.build', { file: r.main });
+      assert.notStrictEqual(bad.code, 0);
+      assert.ok(bad.problems.some((p) => p.severity === 'error' && p.file === r.main), JSON.stringify(bad.problems).slice(0, 300));
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  await test('predict the output: every drill compiles and prints its answer here; a guess is marked right or wrong', async () => {
+    const list = await call('drills.list');
+    assert.ok(list.length >= 24 && list.some((d) => d.lang === 'c') && list.some((d) => d.lang === 'cpp'));
+    assert.ok(!('answer' in list[0]), 'the answer isn\'t sent before you guess');
+    const data = require('../server/drill-data');
+    for (const d of data) {
+      const r = await call('drills.run', { id: d.id, guess: d.answer + '  \n' });
+      assert.ok(r.ok, `${d.id} compiles`);
+      assert.strictEqual(r.output, d.answer, d.id);
+      assert.strictEqual(r.right, true, d.id);
+    }
+    const wrong = await call('drills.run', { id: 'c-int-division', guess: '3.5 -3.5 1' });
+    assert.strictEqual(wrong.right, false);
+    assert.match(wrong.explain, /fraction/);
+  });
+
+  await test('Russian: the trainer\'s data is well formed (stress on vowels), phonetic typing works, and the Russian-Path vault makes flashcards', async () => {
+    const ru = await import('../web/src/russian-data.js');
+    assert.strictEqual(ru.ALPHABET.length, 33);
+    assert.ok(ru.WORDS.length >= 200);
+    for (const [w] of ru.WORDS) assert.ok(![...w].some((c, i, a) => c === '́' && !/[аеёиоуыэюя]/i.test(a[i - 1] || '')), w);
+    assert.strictEqual(ru.toCyrillic('Privet, kak dela? shchi yolka'), 'Привет, как дела? щи ёлка');
+    assert.strictEqual(ru.toLatin('Здра́вствуйте'), 'Zdravstvuyte');
+    assert.ok(ru.sameRussian('еж', 'ёж') && ru.sameRussian('приве́т', 'Привет!') && !ru.sameRussian('мат', 'мать'));
+    const vault = path.join(__dirname, '..', 'vaults', 'Russian-Path');
+    const notes = [];
+    const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith('.md')) notes.push(p); } };
+    walk(vault);
+    assert.ok(notes.length >= 30, `${notes.length} notes`);
+    const questions = notes.map((f) => (fs.readFileSync(f, 'utf8').match(/^> \[!question\]/gm) || []).length).reduce((a, b) => a + b, 0);
+    assert.ok(questions >= 80, `${questions} flashcard questions`);
+  });
+
   await test('course vaults: copied to ~/Notes on the first start; new notes later, your edits never replaced', async () => {
     const { execFileSync } = require('child_process');
     const home = fs.mkdtempSync(path.join(HOME, 'first-'));
     const run = (code) => JSON.parse(execFileSync(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..'), env: { ...process.env, HOME: home, XDG_CONFIG_HOME: '', XDG_DATA_HOME: '' }, encoding: 'utf8' }));
     const first = run(`const c = require('./server/config').load(); console.log(JSON.stringify(c.vaults))`);
-    assert.deepStrictEqual(first, [{ path: path.join(home, 'Notes', 'C-Path'), name: 'C-Path' }, { path: path.join(home, 'Notes', 'CPP-Path'), name: 'CPP-Path' }, { path: path.join(home, 'Notes', 'Rust-Path'), name: 'Rust-Path' }]);
+    assert.deepStrictEqual(first, [{ path: path.join(home, 'Notes', 'C-Path'), name: 'C-Path' }, { path: path.join(home, 'Notes', 'CPP-Path'), name: 'CPP-Path' }, { path: path.join(home, 'Notes', 'Russian-Path'), name: 'Russian-Path' }, { path: path.join(home, 'Notes', 'Rust-Path'), name: 'Rust-Path' }]);
     const cpp = path.join(home, 'Notes', 'CPP-Path');
     assert.ok(fs.existsSync(path.join(cpp, 'CPP Start Here.md')) && fs.existsSync(path.join(home, 'Notes', 'C-Path', 'C Start Here.md')));
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(home, '.config', 'cpp-path-workbench', 'config.json'), 'utf8')).vaults.map((v) => v.name), ['C-Path', 'CPP-Path', 'Rust-Path'], 'remembered');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(home, '.config', 'cpp-path-workbench', 'config.json'), 'utf8')).vaults.map((v) => v.name), ['C-Path', 'CPP-Path', 'Russian-Path', 'Rust-Path'], 'remembered');
     // your changes: an edited note, a daily note, a deleted note
     const edited = path.join(cpp, 'CPP Done Log.md');
     fs.writeFileSync(edited, '# My log\n');
@@ -947,6 +1234,12 @@ async function test(name, fn) {
     // Rust: rustup-init from rust-lang.org over https, checked against its .sha256, and optional
     assert.match(ps, /\$rustupFrom = 'https:\/\/static\.rust-lang\.org\/rustup\/dist\/x86_64-pc-windows-gnu\/rustup-init\.exe'/);
     assert.match(ps, /"\$rustupFrom\.sha256"[\s\S]*isn't the file rust-lang\.org published[\s\S]*Rust didn't install/);
+    // your PATH: the user one only (no admin), unexpanded entries kept, ours at the end, undone by -Uninstall
+    assert.match(ps, /OpenSubKey\('Environment', \$true\)[\s\S]*RegistryValueKind\]::ExpandString/);
+    assert.match(ps, /DoNotExpandEnvironmentNames/);
+    assert.match(ps, /SetUserPath \(\(\$keep \+ \$ours\) -join ';'\)/);
+    assert.match(ps, /if \(\$Uninstall\) \{\s*Say [^\n]*\s*RemoveFromUserPath/);
+    assert.ok(!/'Machine'/.test(ps), 'never the system-wide PATH');
     assert.doesNotMatch(ps, /Invoke-Expression|\biex\b|-NoProxy \$true|\$a\.NoProxy/);
     assert.match(ps, /\$env:NODE_EXTRA_CA_CERTS = \$CertFile/);
     fs.rmSync(world, { recursive: true, force: true });

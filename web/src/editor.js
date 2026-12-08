@@ -34,6 +34,8 @@ import { tabs, command, runCommand, status, setEditorKeymap } from './layout.js'
 import { editorHighlight } from './highlight.js';
 import { fileLanguage } from './lang.js';
 import { bannedFunctions } from './banned.js';
+import { breakpoints } from './bpgutter.js';
+import { coverageExtension } from './covdeco.js';
 
 let cfg = null;
 export function setConfig(c) {
@@ -347,6 +349,18 @@ class KPWorkspace extends Workspace {
   }
 }
 
+// A language server that's busy (indexing, or the machine is building)
+// answers late: its timed-out request isn't an error worth a pop-up, and
+// the next keystroke asks again.
+window.addEventListener('unhandledrejection', (e) => {
+  if (/Request timed out/.test(String(e.reason && e.reason.message || e.reason))) {
+    e.preventDefault();
+    status.set('lsp-slow', 'language server busy', { order: 21, title: 'clangd or rust-analyzer took too long to answer; completion catches up when it\'s free' });
+    clearTimeout(window.cpwLspSlow);
+    window.cpwLspSlow = setTimeout(() => status.set('lsp-slow', ''), 15000);
+  }
+});
+
 const clients = new Map();
 const SESSION = Math.random().toString(36).slice(2) + Date.now().toString(36);   // this window load
 const missing = new Set();      // servers that aren't installed: said once, not tried again until the window reloads
@@ -365,7 +379,7 @@ function lspClient(root, server = 'clangd') {
       unsubscribe: (fn) => handlers.delete(fn),
     };
     const client = new LSPClient({
-      rootUri: fileUri(root), timeout: 15000,
+      rootUri: fileUri(root), timeout: 30000,
       workspace: (c) => new KPWorkspace(c),
       extensions: [serverCompletion(), hoverTooltips(), serverDiagnostics(), signatureHelp()],
     });
@@ -469,9 +483,11 @@ export async function openFile(file, { line, col, preview, side } = {}) {
         this.view = createView({
           parent: host, doc: res.text, file, lang,
           onChange: (u) => { tabs.setDirty(id, !u.state.doc.eq(this.savedDoc)); autosaveSoon(this); },
-          extra: [lspCompartment.of([])],
+          // breakpoints in the margin, for the files the debugger can stop in
+          extra: [lspCompartment.of([]), ...(lang.code && lang.id !== 'rust' ? [coverageExtension] : []), ...(lang.code ? [breakpoints((lines) => window.dispatchEvent(new CustomEvent('cpw-breakpoints', { detail: { file, lines } })))] : [])],
         });
         this.savedDoc = this.view.state.doc;
+        if (lang.code) window.dispatchEvent(new CustomEvent('cpw-editor-opened', { detail: { file, view: this.view } }));
         lspExtension(file, lang).then((ext) => { if (this.view && ext && (ext.length !== 0)) this.view.dispatch({ effects: lspCompartment.reconfigure(ext) }); });
       },
       onShow() { if (this.view) { this.view.requestMeasure(); setTimeout(() => this.view.focus(), 0); cursorStatus(this.view); } status.set('lang', this.lang ? this.lang.name : '', { order: 15, side: 'left' }); },
@@ -581,6 +597,22 @@ export function testCaseAt(view) {
   for (let n = doc.lineAt(view.state.selection.main.head).number; n >= 1; n--) {
     const m = doc.line(n).text.match(/\b(TEST_CASE|SCENARIO)\s*\(\s*"((?:[^"\\]|\\.)*)"/);
     if (m) return m[1] === 'SCENARIO' ? `Scenario: ${m[2]}` : m[2];
+  }
+  return null;
+}
+
+// The Rust #[test] function the cursor is in: the nearest `fn name(` above
+// it with #[test] just before it
+export function rustTestAt(view) {
+  const doc = view.state.doc;
+  for (let n = doc.lineAt(view.state.selection.main.head).number; n >= 1; n--) {
+    const m = doc.line(n).text.match(/^\s*(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/);
+    if (!m) continue;
+    for (let k = n - 1; k >= Math.max(1, n - 4); k--) {
+      const t = doc.line(k).text.trim();
+      if (/^#\[(tokio::)?test\]/.test(t)) return m[1];
+      if (t && !t.startsWith('#[') && !t.startsWith('//')) break;
+    }
   }
   return null;
 }

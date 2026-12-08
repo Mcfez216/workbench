@@ -202,7 +202,7 @@ int main() {
     files[`src/main.${ext}`] = fileTemplate('main', `src/main.${ext}`, lang).replace(/Hello from main!/, `Hello from ${id}!`);
   }
   files['CMakeLists.txt'] = cm;
-  files['.gitignore'] = 'build/\n.cache/\n';
+  files['.gitignore'] = 'build/\nbuild-coverage/\n.cache/\n';
   files['.clang-format'] = 'BasedOnStyle: LLVM\nIndentWidth: 4\nColumnLimit: 100\nAllowShortFunctionsOnASingleLine: Empty\n';
   files['README.md'] = `# ${id}\n\nA ${c ? 'C17' : 'C++20'} project. In the workbench: Alt+F9 configures, F9 builds, Ctrl+F9 runs${kind === 'library' ? ', F7 runs the tests' : ''}, Ctrl+Shift+D debugs.\n\nFrom a terminal:\n\n\`\`\`bash\ncmake -S . -B build\ncmake --build build\n${kind === 'library' ? 'ctest --test-dir build --output-on-failure\n' : ''}./build/${id}\n\`\`\`\n`;
   return files;
@@ -214,7 +214,11 @@ async function createProject({ dir, name, lang = 'cpp', kind = 'console', git = 
   const root = path.join(parent, id);
   if (fs.existsSync(root) && fs.readdirSync(root).length) throw new Error(`${root} already exists and isn't empty`);
   const rust = lang === 'rust';
-  const files = rust ? cargoFiles({ name, kind }).files : projectFiles({ name: id, lang: lang === 'c' ? 'c' : 'cpp', kind: kind === 'library' ? 'library' : 'console' });
+  const tpl = require('./templates');
+  const extra = !!tpl.KINDS[kind];   // cli, game, web, bench: a program, then changed (templates.js)
+  const base = extra ? 'console' : kind;
+  const made = rust ? cargoFiles({ name, kind: base }) : { files: projectFiles({ name: id, lang: lang === 'c' ? 'c' : 'cpp', kind: base === 'library' ? 'library' : 'console' }), pkg: id };
+  const files = extra ? tpl.apply(made.files, { id: rust ? made.pkg : id, lang: rust ? 'rust' : lang === 'c' ? 'c' : 'cpp', kind }) : made.files;
   for (const [rel, text] of Object.entries(files)) {
     const f = path.join(root, rel);
     await fsp.mkdir(path.dirname(f), { recursive: true });

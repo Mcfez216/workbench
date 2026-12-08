@@ -77,7 +77,7 @@ async function main() {
       assert.ok(await page.locator('.menubar-item.open', { hasText: 'Edit' }).count());
       await page.keyboard.press('Escape');
       await page.locator('.menubar-item', { hasText: 'Build' }).click();
-      assert.ok(await page.locator('.menu-pop .menu-item', { hasText: 'Debug with gdb' }).count());
+      assert.ok(await page.locator('.menu-pop .menu-item', { hasText: 'Debug: start' }).count());
       await shot('02-menu-build');
       await page.keyboard.press('Escape');
     });
@@ -468,6 +468,273 @@ async function main() {
       await page.waitForFunction(() => /C\+\+: /.test(document.querySelector('.statusline').innerText));
     });
 
+    await step('Rust projects: the Tests sidebar lists R01-R05, ▶ runs your stub, Shift+F7 runs the #[test] under the cursor', async () => {
+      fs.cpSync(path.join(__dirname, '..', 'vaults', 'Rust-Path', '_code'), path.join(PROJ, 'rust-path'), { recursive: true });
+      await page.locator('.side-head button', { hasText: 'Files' }).click();
+      await page.locator('.side-view:not([hidden]) .side-title button[title="Refresh"]').first().click().catch(() => {});
+      await openTree('rust-path', 'projects', 'r01_word_frequency', 'src', 'lib.rs');
+      await page.locator('.side-head button', { hasText: 'Tests' }).click();
+      await page.waitForFunction(() => document.querySelectorAll('.tests-view .test-proj').length === 5, null, { timeout: 30000 });
+      const r01 = page.locator('.test-proj', { hasText: /R01 word frequency/i });
+      await r01.locator('.row-tools button[title^="Build the stub"]').click();
+      await page.waitForFunction(() => /0\/10/.test(document.querySelector('.test-proj .test-badge')?.innerText || ''), null, { timeout: 120000 });
+      assert.match(await status(), /0\/10 test cases pass/);
+      assert.ok(await r01.locator('button[title^="Peek"]').count(), 'the solution is there to peek at');
+      await openTree('rust-path', 'projects', 'r01_word_frequency', 'tests', 'r01_word_frequency.rs');
+      // line 41, in ties_are_alphabetical (the editor only draws the lines on screen)
+      await page.locator('.tab-page.active .cm-line').first().click();
+      for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowDown');
+      await page.waitForFunction(() => /\b41:\d+/.test(document.querySelector('.st-left').innerText));
+      await page.keyboard.press('Shift+F7');
+      await page.waitForFunction(() => /0\/1 test cases pass/.test(document.querySelector('.statusline').innerText), null, { timeout: 60000 });
+      await shot('18-rust-projects');
+      await page.keyboard.press('Control+W');
+      await page.keyboard.press('Control+W');
+    });
+
+    await step('colour by language: off by default; on, C is a lighter blue, C++ the dark blue, Rust orange; the terminal keeps its colours', async () => {
+      const v = (k) => page.evaluate((k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim(), k);
+      const sw = page.locator('.toolbar-main .lang-switch');
+      const cppBg = await v('--editor-bg');
+      await sw.locator('.choice', { hasText: /^C$/ }).click();
+      assert.strictEqual(await v('--editor-bg'), cppBg, 'off unless you turn it on');
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('colour by language');
+      await page.waitForSelector('.palette-row.sel:has-text("Colour by language")');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.documentElement.dataset.langColours === 'c');
+      const cBg = await v('--editor-bg');
+      assert.notStrictEqual(cBg, cppBg);
+      await shot('19-lang-colour-c');
+      await sw.locator('.choice', { hasText: /^C\+\+$/ }).click();
+      await page.waitForFunction(() => document.documentElement.dataset.langColours === 'cpp');
+      assert.strictEqual(await v('--editor-bg'), cppBg, 'C++ is the theme as it was');
+      await shot('19-lang-colour-cpp');
+      await sw.locator('.choice', { hasText: 'Rust' }).click();
+      await page.waitForFunction(() => document.documentElement.dataset.langColours === 'rust');
+      const rustBg = await v('--editor-bg');
+      const [r, g, b] = rustBg.match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16));
+      assert.ok(r > g && g > b, `orange-ish: ${rustBg}`);
+      await shot('19-lang-colour-rust');
+      // a theme change keeps it; it survives a reload (it's a setting)
+      await page.reload();
+      await page.waitForSelector('.menubar-item');
+      await page.waitForFunction(() => document.documentElement.dataset.langColours === 'rust');
+      await page.waitForTimeout(500);
+      // the switch can follow the tab in front: a .cpp file makes it C++ (blue again)
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('switch follows');
+      await page.waitForSelector('.palette-row.sel:has-text("follows the file")');
+      await page.keyboard.press('Enter');
+      await openTree('examples', '01_greet.cpp');
+      await page.waitForFunction(() => document.documentElement.dataset.langColours === 'cpp');
+      await openTree('rust-path', 'projects', 'r01_word_frequency', 'src', 'lib.rs');
+      await page.waitForFunction(() => document.documentElement.dataset.langColours === 'rust');
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('switch follows');
+      await page.waitForSelector('.palette-row.sel:has-text("follows the file")');
+      await page.keyboard.press('Enter');
+      // and off again
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('colour by language');
+      await page.waitForSelector('.palette-row.sel:has-text("Colour by language")');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.documentElement.dataset.langColours === 'off');
+      assert.strictEqual(await v('--editor-bg'), cppBg);
+      await sw.locator('.choice', { hasText: /^C\+\+$/ }).click();
+    });
+
+    await step('the visual debugger: a breakpoint, Ctrl+Shift+D stops there, F11 steps into square, the variables change, Shift+F5 stops', async () => {
+      await openTree('examples', '03_square.cpp');
+      await page.locator('.tab-page.active .cm-line').first().click();
+      for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
+      await page.waitForFunction(() => /\b7:\d+/.test(document.querySelector('.st-left').innerText));
+      await page.keyboard.press('Control+F8');
+      await page.waitForSelector('.tab-page.active .cm-bp-dot');
+      // a click in the margin adds one too (and another click takes it away)
+      const g9 = page.locator('.tab-page.active .cm-bp-gutter .cm-gutterElement').nth(9);
+      await g9.click();
+      await page.waitForFunction(() => document.querySelectorAll('.tab-page.active .cm-bp-dot').length === 2);
+      await g9.click();
+      await page.waitForFunction(() => document.querySelectorAll('.tab-page.active .cm-bp-dot').length === 1);
+      await page.keyboard.press('Control+Shift+D');
+      await page.waitForFunction(() => /Stopped at a breakpoint/.test(document.querySelector('.dbg-state')?.innerText || ''), null, { timeout: 120000 });
+      await page.waitForSelector('.tab-page.active .cm-execLine');
+      const vars = () => page.locator('.dbg-vars').innerText();
+      assert.match(await vars(), /total\s+0/);
+      assert.match(await vars(), /i\s+1/);
+      assert.match(await page.locator('.dbg-stack').innerText(), /main/);
+      await shot('21-debugger');
+      await page.keyboard.press('F11');
+      await page.waitForFunction(() => /In square/.test(document.querySelector('.dbg-state')?.innerText || ''), null, { timeout: 30000 });
+      assert.match(await page.locator('.tab.active').innerText(), /mathx\.cpp/);
+      assert.match(await vars(), /x \(parameter\)\s+1/);
+      await page.keyboard.press('Shift+F11');
+      await page.waitForFunction(() => /Returned from the function/.test(document.querySelector('.dbg-state')?.innerText || ''), null, { timeout: 30000 });
+      await page.keyboard.press('F5');
+      await page.waitForFunction(() => /Stopped at a breakpoint/.test(document.querySelector('.dbg-state')?.innerText || '') && /i\s+2/.test(document.querySelector('.dbg-vars')?.innerText || ''), null, { timeout: 30000 });
+      assert.ok(await page.locator('.dbg-vars tr.changed').count() >= 1, 'what changed is marked');
+      await page.locator('.dbg input.field').fill('total * 10');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => /total \* 10 = 10/.test(document.querySelector('.dbg-watches')?.innerText || ''));
+      await page.keyboard.press('Shift+F5');
+      await page.waitForFunction(() => /Not debugging/.test(document.querySelector('.dbg-state')?.innerText || ''), null, { timeout: 30000 });
+      assert.strictEqual(await page.locator('.cm-execLine').count(), 0);
+      // F5 is the terminal again
+      await page.locator('.dbg-watches button').click();
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('remove every breakpoint');
+      await page.waitForSelector('.palette-row.sel:has-text("Remove every breakpoint")');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelectorAll('.cm-bp-dot').length === 0);
+      while (await page.locator('.tab', { hasText: /^mathx\.cpp/ }).count()) await page.locator('.tab', { hasText: /^mathx\.cpp/ }).first().locator('.tab-close').click();
+    });
+
+    await step('build a real thing: Learn lists the tracks, Start makes the project, F7 shows what your program printed against what it should', async () => {
+      await page.locator('.side-head button', { hasText: 'Learn' }).click();
+      await page.waitForSelector('.ex-list .tree-group:has-text("Build a real thing")');
+      await page.waitForSelector('.ex-list .tree-group:has-text("Port it")');
+      await page.waitForSelector('.ex-list .today-box .today-name');
+      await page.locator('.ex-list .ex-row', { hasText: /^.?\s*count/ }).click();
+      await page.waitForSelector('.tab-page.active .track h1:has-text("count")');
+      await page.locator('.tab-page.active .track-lang .choice', { hasText: /^C\+\+$/ }).click();
+      await page.waitForFunction(() => document.querySelector('.tab-page.active .track-lang .choice[aria-pressed="true"]')?.innerText.trim() === 'C++');
+      await page.locator('.tab-page.active .track .btn', { hasText: 'Start in C++' }).click();
+      await page.waitForSelector('.tab:has-text("main.cpp")');
+      await page.waitForSelector('.tab-page .track .ex-step.current');
+      await page.locator('.tab', { hasText: /^count/ }).click();
+      await page.keyboard.press('F7');
+      await page.waitForSelector('.tab-page.active .track .ex-result', { timeout: 120000 });
+      const res = await page.locator('.tab-page.active .track .ex-result').innerText();
+      assert.match(res, /0 of 4 tests pass/);
+      assert.match(res, /\$ count -l/);
+      assert.match(res, /Expected/);
+      await page.locator('.tab-page.active .track .btn', { hasText: 'A hint' }).click();
+      await page.waitForSelector('.tab-page.active .track .ex-hints li');
+      await shot('22-track');
+      for (const name of [/^count/, /^main\.cpp/]) await page.locator('.tab', { hasText: name }).first().locator('.tab-close').click();
+    });
+
+    await step('the reference has Rust (Vec, Option, ?), and the comparisons have a Rust version of each job', async () => {
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('Reference (C, C++ and Rust)');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.tab-page.active .ref-list');
+      await page.locator('.tab-page.active .choices .choice', { hasText: 'Rust' }).click();
+      await page.locator('.tab-page.active .ref-list .list-row', { hasText: /^Option/ }).click();
+      await page.waitForSelector('.tab-page.active .ref-detail h1:has-text("Option")');
+      assert.match(await page.locator('.tab-page.active .ref-detail').innerText(), /Rust · \(prelude\)[\s\S]*Watch out[\s\S]*Rust docs/);
+      await page.keyboard.press('Control+W');
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('side by side');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.tab-page.active .compare');
+      assert.strictEqual(await page.locator('.tab-page.active .cmp-side .code-lang', { hasText: 'Rust' }).count(), 8);
+      await shot('23-compare');
+      await page.keyboard.press('Control+W');
+    });
+
+    await step('Add a library lists libraries to download; New project has a command-line tool, a game, a web server and benchmarks', async () => {
+      await openTree('examples', '03_square.cpp');
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('Add a library');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.dialog .lib-row:has-text("fmt")');
+      assert.ok(await page.locator('.dialog .lib-row', { hasText: 'nlohmann/json' }).count());
+      await page.locator('.dialog .dlg-btn', { hasText: 'Cancel' }).click();
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('New project');
+      await page.waitForSelector('.palette-row.sel:has-text("New project")');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.dialog:has-text("New project")');
+      for (const k of ['Command-line tool', 'Game window', 'Web server', 'Benchmarks']) assert.ok(await page.locator('.dialog .choice', { hasText: k }).count(), k);
+      await page.locator('.dialog .choice', { hasText: /^C \(C17\)$/ }).click();
+      assert.ok(await page.locator('.dialog .choice[data-value="web"]').isDisabled(), 'no web server in C');
+      await page.locator('.dialog .dlg-btn', { hasText: 'Cancel' }).click();
+    });
+
+    await step('coverage: the tests run in build-coverage/, the panel shows the percentage, the editor marks each line', async () => {
+      await openTree('src', 'mathx.cpp');
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('Coverage: which lines ran');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.coverage .cov-total', { timeout: 180000 });
+      assert.match(await page.locator('.coverage .cov-total').innerText(), /\d+% of lines ran/);
+      await page.waitForSelector('.tab-page.active .cm-cov-hit');
+      await shot('24-coverage');
+      await page.locator('.coverage .btn', { hasText: 'Clear' }).click();
+      await page.waitForFunction(() => !document.querySelector('.tab-page.active .cm-cov-hit'));
+    });
+
+    await step('predict the output: guess, it runs for real, right or wrong with why', async () => {
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('Predict the output');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.tab-page.active .drills .drill-code');
+      await page.locator('.tab-page.active .drills .choice', { hasText: /^C$/ }).click();
+      await page.waitForSelector('.tab-page.active .drill-code:has-text("7 / 2")');
+      await page.locator('.tab-page.active .drill-guess').fill('3.5 -3.5 1');
+      await page.locator('.tab-page.active .btn', { hasText: 'Run it and see' }).click();
+      await page.waitForSelector('.tab-page.active .ex-result:has-text("Not quite")', { timeout: 60000 });
+      assert.match(await page.locator('.tab-page.active .ex-result').innerText(), /It printed\s+3 -3 1/);
+      await shot('25-drills');
+      await page.locator('.tab-page.active .btn', { hasText: 'Next one' }).click();
+      await page.waitForSelector('.tab-page.active .drill-guess');
+      assert.match(await page.locator('.tab-page.active .drills-head').innerText(), /0 of 1 right/);
+      await page.keyboard.press('Control+W');
+    });
+
+    await step('compare the assembly: the sandbox\'s code at -O0 and -O2 side by side, instructions per function', async () => {
+      await page.keyboard.press('F4');
+      await page.waitForSelector('.tab.active:has-text("sandbox")');
+      await page.waitForTimeout(500);
+      await page.locator('.tab-page.active .toolbar .btn', { hasText: /^Compare$/ }).click();
+      await page.waitForSelector('.asmcmp-table td', { timeout: 60000 });
+      assert.strictEqual(await page.locator('.asmcmp-code').count(), 2);
+      assert.match(await page.locator('.asmcmp-tools').first().innerText(), /\d+ instructions/);
+      assert.match(await page.locator('.asmcmp-table').innerText(), /main/);
+      await shot('26-asm-compare');
+      await page.locator('.tab', { hasText: 'Compare: assembly' }).locator('.tab-close').click();
+      await page.locator('.tab', { hasText: 'sandbox' }).first().click();
+      await page.keyboard.press('Control+W');
+    });
+
+    await step('Russian: Learn opens the trainer; an alphabet question, a word, and typing with phonetic typing', async () => {
+      await page.locator('.side-head button', { hasText: 'Learn' }).click();
+      await page.locator('.ex-list .ex-row', { hasText: 'Russian' }).click();
+      await page.waitForSelector('.tab-page.active .russian .ru-card');
+      await page.locator('.tab-page.active .ru-option').first().click();
+      await page.waitForSelector('.tab-page.active .ru-reveal');
+      await shot('27-russian-alphabet');
+      await page.locator('.tab-page.active .russian .choice', { hasText: 'Words' }).click();
+      await page.waitForSelector('.tab-page.active .ru-word');
+      await page.locator('.tab-page.active .ru-option').first().click();
+      await page.waitForSelector('.tab-page.active .ru-reveal');
+      await page.locator('.tab-page.active .russian .choice', { hasText: 'Type it' }).click();
+      await page.waitForSelector('.tab-page.active .ru-input');
+      const target = (await page.locator('.tab-page.active .ru-word').innerText()).replace(/[́🔊]/g, '').trim();
+      await page.locator('.tab-page.active .ru-input').fill('privet');
+      await page.locator('.tab-page.active .ru-input').press('End');
+      await page.keyboard.type(' ');
+      assert.match(await page.locator('.tab-page.active .ru-input').inputValue(), /^привет /);
+      await page.locator('.tab-page.active .ru-input').fill(target);
+      await page.locator('.tab-page.active .ru-input').press('Enter');
+      await page.waitForSelector('.tab-page.active .ru-reveal.ok');
+      await shot('28-russian-typing');
+      await page.keyboard.press('Control+W');
+    });
+
     await step('the palette runs anything by name; New file makes a C program; the outline lists it', async () => {
       await page.keyboard.press('Control+Shift+P');
       await page.waitForSelector('.palette input:focus');
@@ -569,6 +836,7 @@ async function main() {
     await step('security: hardening compared three ways, and the binary inspector', async () => {
       await page.keyboard.press('F4');
       await page.waitForSelector('.tab.active:has-text("sandbox")');
+      await page.waitForTimeout(500);   // the sandbox takes the focus a moment after it shows
       await page.keyboard.press('Control+Shift+P');
       await page.waitForSelector('.palette input:focus');
       await page.keyboard.type('three ways');

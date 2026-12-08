@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const pty = require('./pty');
-const { execStream, runProgram, buildSingle, debugSingle, valgrindSingle, which, hint, SOURCE_EXT } = require('./build');
+const { execStream, runProgram, buildSingle, debugSingle, valgrindSingle, tsanSingle, which, hint, SOURCE_EXT } = require('./build');
 const { catchSummary, ctestLine } = require('./parse');
 
 let api;
@@ -137,6 +137,8 @@ function readModel(root) {
 }
 
 async function targets({ root, file }) {
+  const mk = makeFor({ file, root });
+  if (mk) return { root: mk, configured: true, kind: 'make', targets: require('./make').programs(mk).map((p) => ({ name: p.name, type: 'executable', kind: 'program', sources: [], dirRel: path.dirname(p.name), artifact: p.path })) };
   if (cargoFor({ file, root })) {
     const r = root || require('./rust').cargoRoot(file);
     const m = await require('./rust').metadata(r);
@@ -181,12 +183,23 @@ function rustFor({ file, dir, root }) {
 // The same, but only a real Cargo project (tests, targets, the Tests sidebar)
 function cargoFor(args) { const r = rustFor(args); return r && require('./rust').cargoRoot(r) === r ? r : null; }
 
+// A Makefile project (make.js): a Makefile, and no CMakeLists.txt in charge
+function makeFor({ file, dir, root }) {
+  const mk = require('./make');
+  if (root) return !fs.existsSync(path.join(root, 'CMakeLists.txt')) && mk.makefileIn(root) ? root : null;
+  const start = file || dir;
+  if (!start || cmakeRoot(start)) return null;
+  return mk.makeRoot(start);
+}
+
 // ------------------------------------------------------------------ build
 // F9: CMake when the file (or the workspace) is in a CMake project,
 // otherwise the one file with g++.
 async function build({ file, dir, target, root }) {
   const rs = rustFor({ file, dir, root });
   if (rs) return require('./rust').build({ file, dir: dir || root, target });
+  const mk = makeFor({ file, dir, root });
+  if (mk) return require('./make').build({ root: mk });
   root = root || cmakeRoot(file || dir);
   if (!root) return buildSingle({ file });
   const pre = await ensureConfigured(root);
@@ -215,10 +228,16 @@ async function resolveTarget({ file, root, target }) {
 // terminal (it can read std::cin there) from the project folder.
 async function run({ file, root, target, args = '', tool }) {
   if (rustFor({ file, root })) return require('./rust').run({ file, dir: root, target, args });
+  const mk = makeFor({ file, root });
+  if (mk) {
+    if (tool) throw new Error(`In a Makefile project, ${tool === 'tsan' ? 'ThreadSanitizer' : 'Valgrind'} needs the Makefile's flags changed: run a single file or the sandbox with it instead`);
+    return require('./make').run({ root: mk, target, args });
+  }
   const rt = await resolveTarget({ file, root, target });
   if (!rt.root) {
     if (!file || !SOURCE_EXT.test(file)) throw new Error('Open a .c or .cpp file (or a file in a CMake project) first');
     if (tool === 'valgrind') return valgrindSingle({ file, args });
+    if (tool === 'tsan') return tsanSingle({ file, args });
     const r = await buildSingle({ file });
     if (r.code !== 0) return { ok: false, ...r, output: undefined };
     const term = runProgram({ cwd: path.dirname(file), command: `./${q(path.basename(r.exe))} ${args}`.trim(), title: `run: ${path.basename(r.exe)}`, flags: r.flags });
@@ -226,6 +245,7 @@ async function run({ file, root, target, args = '', tool }) {
   }
   if (rt.failed) return { ok: false, ...rt.failed };
   if (!rt.target) return { ok: false, needTarget: true, root: rt.root, choices: rt.choices };
+  if (tool === 'tsan') throw new Error('ThreadSanitizer runs a single file or the sandbox. For a CMake project, add -fsanitize=thread (instead of address) to its Debug flags.');
   if (tool === 'valgrind') {
     if (!which('valgrind')) throw new Error(`Valgrind is not installed (${hint('valgrind')})`);
     if (/-fsanitize/.test(cacheValue(buildDir(rt.root), 'CMAKE_CXX_FLAGS') || '') || (config.get().build.buildType || 'Debug') === 'Debug') {
@@ -244,17 +264,27 @@ async function run({ file, root, target, args = '', tool }) {
 // gdb on the program, stopped at the line you're on (or at main).
 // LeakSanitizer can't work under a debugger, so it's turned off there
 // (note 4.03: the ASan-under-gdb conflict); ASan itself stays on.
-async function debug({ file, line, root, target, args = '' }) {
-  if (rustFor({ file, root })) return require('./rust').debug({ file, line, target, args });
+async function debug({ file, line, root, target, args = '', prepare = false }) {
+  if (rustFor({ file, root })) return require('./rust').debug({ file, line, target, args, prepare });
+  const mk = makeFor({ file, root });
+  if (mk) {
+    const p = await require('./make').debugPrepare({ root: mk, target, file });
+    if (prepare || !p.ok) return p;
+    const stop = file && line ? `break ${file}:${line}` : 'break main';
+    const argv = [p.gdb, '-q', '-ex', 'set pagination off', '-ex', stop, '-ex', 'run', '--args', p.exe, ...String(args).split(/\s+/).filter(Boolean)];
+    const term = pty.open({ cwd: mk, title: `gdb: ${p.target}`, argv, env: { ASAN_OPTIONS: 'detect_leaks=0' } });
+    return { ok: true, ...p, terminal: term, breakpoint: stop.slice(6) };
+  }
   const rt = await resolveTarget({ file, root, target });
   if (!rt.root) {
-    if (file && SOURCE_EXT.test(file)) return debugSingle({ file, line, args });
+    if (file && SOURCE_EXT.test(file)) return debugSingle({ file, line, args, prepare });
     throw new Error('Open a .c or .cpp file, or a file in a CMake project, to debug');
   }
   if (rt.failed) return { ok: false, ...rt.failed };
   if (!rt.target) return { ok: false, needTarget: true, root: rt.root, choices: rt.choices };
   const r = await build({ root: rt.root, target: rt.target.name });
   if (r.code !== 0) return { ok: false, ...r };
+  if (prepare) return { ok: true, ...r, exe: rt.target.artifact, cwd: rt.root, gdb: require('./platform').gdb(), mainBreak: 'main', target: rt.target.name, lang: /\.c$/i.test(file || '') ? 'c' : 'cpp' };
   const stop = file && line && /\.(cpp|cc|cxx|c|hpp|hh|h|ipp)$/.test(file) ? `break ${file}:${line}` : 'break main';
   const argv = [require('./platform').gdb(), '-q', '-ex', 'set pagination off', '-ex', stop, '-ex', 'run', '--args', rt.target.artifact, ...String(args).split(/\s+/).filter(Boolean)];
   const term = pty.open({ cwd: rt.root, title: `gdb: ${rt.target.name}`, argv, env: { ASAN_OPTIONS: 'detect_leaks=0' } });
@@ -263,6 +293,8 @@ async function debug({ file, line, root, target, args = '' }) {
 
 // ------------------------------------------------------------------ CTest
 async function ctestList({ root, file }) {
+  const mk = makeFor({ file, root });
+  if (mk) return require('./make').testList({ root: mk });
   if (cargoFor({ file, root })) return require('./rust').testList({ root: root || require('./rust').cargoRoot(file) });
   root = root || cmakeRoot(file);
   if (!root || !isConfigured(root)) return { root, tests: [], configured: false };
@@ -282,6 +314,8 @@ async function ctestList({ root, file }) {
 // Runs every test, or the ones picked by number (index in ctestList),
 // telling the window about each result as it lands.
 async function ctestRun({ root, file, indexes, buildFirst = true }) {
+  const mk = makeFor({ file, root });
+  if (mk) return require('./make').testRun({ root: mk });
   if (cargoFor({ file, root })) return require('./rust').testRun({ root: root || require('./rust').cargoRoot(file), indexes });
   root = root || cmakeRoot(file);
   if (!root) throw new Error('No CMake project here');
@@ -351,8 +385,10 @@ function projectsFrom(m) {
 function file2dir(f) { return path.dirname(f); }
 
 async function projectsList({ root, file }) {
-  if (cargoFor({ file, root })) return { root, projects: [] };
+  const rs = cargoFor({ file, root });
+  if (rs) return require('./rust').projectsList({ root: rs });
   const t = await targets({ root, file });
+  if (t.kind === 'make') return { root: t.root, configured: true, projects: [] };
   if (!t.configured) return { root: t.root, configured: false, projects: [] };
   return { root: t.root, configured: true, projects: projectsFrom(readModel(t.root)) };
 }
@@ -361,6 +397,7 @@ async function projectsList({ root, file }) {
 function catchSpec(name) { return name.replace(/[\\,[\]*]/g, (c) => '\\' + c); }
 
 async function projectRun({ root, id, testName }) {
+  if (cargoFor({ root })) return require('./rust').projectRun({ root, id, testName });
   const m = readModel(root) || (await targets({ root }), readModel(root));
   const p = m && projectsFrom(m).find((x) => x.id === id);
   if (!p) throw new Error(`No project ${id}`);
@@ -376,12 +413,14 @@ async function projectRun({ root, id, testName }) {
 function init(a) {
   api = a;
   a.register('cmake.root', ({ file, dir }) => {
+    const mk = makeFor({ file, dir });
+    if (mk) return { root: mk, build: mk, configured: true, kind: 'make' };
     const rs = cargoFor({ file, dir });
     if (rs) return { root: rs, build: path.join(rs, 'target'), configured: true, kind: 'cargo' };
     const root = cmakeRoot(file || dir);
     return { root, build: root ? buildDir(root) : null, configured: root ? isConfigured(root) : false };
   });
-  a.register('cmake.configure', ({ root, file, fresh }) => (cargoFor({ file, root }) ? { kind: 'configure', code: 0, problems: [], cargo: true } : configure({ root: root || cmakeRoot(file), fresh })));
+  a.register('cmake.configure', ({ root, file, fresh }) => (cargoFor({ file, root }) ? { kind: 'configure', code: 0, problems: [], cargo: true } : makeFor({ file, root }) ? { kind: 'configure', code: 0, problems: [], make: true } : configure({ root: root || cmakeRoot(file), fresh })));
   a.register('cmake.targets', targets);
   a.register('cmake.build', build);
   a.register('cmake.run', run);
@@ -395,4 +434,4 @@ function init(a) {
   a.register('build.build', build);
 }
 
-module.exports = { init, cmakeRoot, buildDir, readModel, targetFor, filterProjects: projectsFrom };
+module.exports = { init, cmakeRoot, buildDir, readModel, targetFor, debug, filterProjects: projectsFrom };

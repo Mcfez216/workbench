@@ -155,7 +155,7 @@ async function run({ file, dir, target, args = '', release }) {
 }
 
 // rust-gdb: gdb with Rust's pretty printers, stopped at your line (or main)
-async function debug({ file, line, target, args = '' }) {
+async function debug({ file, line, target, args = '', prepare = false }) {
   const ctx = context({ file });
   if (!ctx) throw new Error('Not a Rust file or Cargo project');
   let exe, cwd, name;
@@ -172,6 +172,7 @@ async function debug({ file, line, target, args = '' }) {
     exe = platform.exe(path.join(pick.targetDir, 'debug', name)); cwd = ctx.root;
   }
   const gdb = platform.which('rust-gdb') ? 'rust-gdb' : platform.gdb();
+  if (prepare) return { ok: true, exe, cwd, gdb, mainBreak: `${name.replace(/-/g, '_')}::main`, target: name, lang: 'rust', code: 0, problems: [] };
   // a Rust program's own main is <crate>::main; "break main" would stop in the runtime first
   const stop = file && line && RS.test(file) ? `break ${path.basename(file)}:${line}` : `break ${name.replace(/-/g, '_')}::main`;
   const argv = [gdb, '-q', '-ex', 'set pagination off', '-ex', stop, '-ex', 'run', '--args', exe, ...String(args).split(/\s+/).filter(Boolean)];
@@ -237,6 +238,64 @@ async function testLocate({ root, name }) {
     if (m) return { file: f, line: text.slice(0, m.index).split('\n').length + (m[0].startsWith('\n') ? 1 : 0) };
   }
   return null;
+}
+
+// ------------------------------------------------------------------ projects (R01..R05)
+// The Rust-Path vault's _code is a Cargo workspace: projects/<id> is yours
+// (todo!() where the work goes, so its tests fail until you write it) and
+// solutions/<id> is the finished one, run against the same tests. Plain
+// `cargo test` runs the solutions only (default-members), like ctest runs the
+// C++ ones; ▶ in the Tests sidebar runs yours.
+const PROJECT_DIR = /^r\d+_[a-z0-9_]+$/;
+function projectsHome(root) {
+  if (!root) return null;
+  let cur = path.resolve(root);
+  for (let i = 0; i < 4; i++) {
+    const toml = path.join(cur, 'Cargo.toml');
+    if (fs.existsSync(path.join(cur, 'projects')) && fs.existsSync(toml) && /^\s*\[workspace\]/m.test(fs.readFileSync(toml, 'utf8'))) return cur;
+    const up = path.dirname(cur);
+    if (up === cur) break;
+    cur = up;
+  }
+  return null;
+}
+const rsIn = (d) => { try { return fs.readdirSync(d).filter((n) => RS.test(n)).sort((a, b) => (a === 'lib.rs' ? -1 : b === 'lib.rs' ? 1 : a.localeCompare(b))).map((n) => path.join(d, n)); } catch (e) { return []; } };
+function projectsList({ root }) {
+  const home = projectsHome(root);
+  if (!home) return { root, configured: true, projects: [] };
+  let dirs = [];
+  try { dirs = fs.readdirSync(path.join(home, 'projects'), { withFileTypes: true }).filter((e) => e.isDirectory() && PROJECT_DIR.test(e.name) && fs.existsSync(path.join(home, 'projects', e.name, 'Cargo.toml'))).map((e) => e.name); } catch (e) { /* none */ }
+  const projects = dirs.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((id) => {
+    const mine = path.join(home, 'projects', id);
+    return {
+      id, kind: 'cargo', home,
+      label: id.replace(/^r(\d+)_/, (x, n) => `R${n} `).replace(/_/g, ' '),
+      stub: id,
+      stubFiles: rsIn(path.join(mine, 'src')),
+      tests: rsIn(path.join(mine, 'tests')),
+      solutionFiles: rsIn(path.join(home, 'solutions', id, 'src')),
+    };
+  });
+  return { root, home, configured: true, projects };
+}
+// libtest's summary lines, added up over every test program
+function libtestSummary(output) {
+  let passed = 0, failed = 0, seen = false;
+  for (const m of String(output || '').matchAll(/^test result: \w+\. (\d+) passed; (\d+) failed/gm)) { passed += +m[1]; failed += +m[2]; seen = true; }
+  return seen ? { passed, failed, total: passed + failed } : null;
+}
+async function projectRun({ root, id, testName }) {
+  const home = projectsHome(root);
+  const p = home && projectsList({ root: home }).projects.find((x) => x.id === id);
+  if (!p) throw new Error(`No project ${id}`);
+  const args = ['test', '-p', id, ...(testName ? ['--', testName, '--exact'] : [])];
+  const r = await cargo(home, args, { title: testName ? `${p.label}: ${testName}` : `${p.label}: tests`, source: 'cargo', timeoutMs: 120000 });
+  const summary = libtestSummary(r.output);
+  // no summary at all and a non-zero exit: it didn't compile
+  if (!summary && r.code !== 0) return { ok: false, built: false, id, code: r.code, problems: r.problems, summary: null };
+  const result = { ok: r.code === 0, built: true, id, code: r.code, problems: r.problems, summary, testName: testName || null, at: Date.now() };
+  if (!testName) api.broadcast('projects.result', result);
+  return result;
 }
 
 // ------------------------------------------------------------------ clippy, rustfmt, explain
@@ -336,4 +395,4 @@ function init(a) {
   a.register('rust.testList', testList);
 }
 
-module.exports = { init, context, cargoRoot, build, run, debug, testList, testRun, testLocate, clippy, format, explain, sandboxRun, sandboxAsm, sandboxFile, tools, RS, EDITIONS, metadata };
+module.exports = { init, projectsList, projectRun, projectsHome, libtestSummary, context, cargoRoot, build, run, debug, testList, testRun, testLocate, clippy, format, explain, sandboxRun, sandboxAsm, sandboxFile, tools, RS, EDITIONS, metadata };

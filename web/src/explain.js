@@ -12,6 +12,23 @@ import { h } from './ui.js';
 const R = (id, re, title, what, why, tryThis, q) => ({ id, re, title, what, why, try: tryThis, q });
 
 export const RULES = [
+  // ---- ThreadSanitizer
+  R('tsan-race', /TSan: data race|ThreadSanitizer: data race/, 'A data race between threads',
+    'Two threads used the same memory at the same time, and at least one of them was writing, with nothing to keep them apart.',
+    'Each thread reads the value, changes it and writes it back. When two do that at once, one of the changes is lost: the total comes out different on each run. In C and C++ a data race is undefined behaviour, not just a wrong number: the compiler may assume it never happens. The two lines are the one in Problems and the "other access" note under it.',
+    'Protect the shared value: a std::mutex (lock it around every use, std::lock_guard does it for you), or make it std::atomic<long> (_Atomic in C) for a simple counter. Better still, give each thread its own variable and add them up after join().',
+    'What is a data race, and two ways to stop one?'),
+  R('tsan-deadlock', /lock-order-inversion|potential deadlock/, 'Two locks taken in different orders',
+    'One thread locks A then B; another locks B then A. If each gets its first lock, both wait forever: a deadlock.',
+    'ThreadSanitizer noticed the two orders, even if this run got lucky and didn\'t hang.',
+    'Always take the locks in the same order everywhere, or take them together with std::scoped_lock(a, b).',
+    'How can two threads deadlock, and how does locking order prevent it?'),
+  // ---- C++23 modules: import std;
+  R('cpp-std-module', /module '?std(\.compat)?'? not found|unknown module 'std|failed to read module 'std|fatal error: module 'std'|import std.*needs/, 'import std; needs the std module built first',
+    'Your code says import std;, and the compiler couldn\'t find the standard library as a module.',
+    'import std; (C++23) doesn\'t read a header like #include <iostream>. It needs the standard library built into a "module" first, and compilers don\'t do that step for you. MHDE does it for a lone file, the sandbox and the judge, using clang++ with libc++ or g++ 15. In a CMake project, CMake has to do it, and that support is still experimental.',
+    'For a single file, open it outside any CMake project and press F9: MHDE builds the module once and keeps it. In a CMake project, use #include <iostream>, <vector>, <string>... for now. If MHDE says libc++ is missing: on Ubuntu, sudo apt install libc++-dev libc++abi-dev; on Windows, run the installer again.',
+    'Why does import std; need something built before it works, when #include <iostream> doesn\'t?'),
   // ---- Rust: the borrow checker and friends (rustc, while compiling)
   R('rs-moved', /(borrow|use) of moved value|value used here after move|value moved here/, 'Using a value after it moved (Rust)',
     'You used a variable after its value was moved somewhere else.',
