@@ -710,6 +710,31 @@ async function main() {
       await page.keyboard.press('Control+W');
     });
 
+    await step('Russian: Learn opens the trainer; an alphabet question, a word, and typing with phonetic typing', async () => {
+      await page.locator('.side-head button', { hasText: 'Learn' }).click();
+      await page.locator('.ex-list .ex-row', { hasText: 'Russian' }).click();
+      await page.waitForSelector('.tab-page.active .russian .ru-card');
+      await page.locator('.tab-page.active .ru-option').first().click();
+      await page.waitForSelector('.tab-page.active .ru-reveal');
+      await shot('27-russian-alphabet');
+      await page.locator('.tab-page.active .russian .choice', { hasText: 'Words' }).click();
+      await page.waitForSelector('.tab-page.active .ru-word');
+      await page.locator('.tab-page.active .ru-option').first().click();
+      await page.waitForSelector('.tab-page.active .ru-reveal');
+      await page.locator('.tab-page.active .russian .choice', { hasText: 'Type it' }).click();
+      await page.waitForSelector('.tab-page.active .ru-input');
+      const target = (await page.locator('.tab-page.active .ru-word').innerText()).replace(/[́🔊]/g, '').trim();
+      await page.locator('.tab-page.active .ru-input').fill('privet');
+      await page.locator('.tab-page.active .ru-input').press('End');
+      await page.keyboard.type(' ');
+      assert.match(await page.locator('.tab-page.active .ru-input').inputValue(), /^привет /);
+      await page.locator('.tab-page.active .ru-input').fill(target);
+      await page.locator('.tab-page.active .ru-input').press('Enter');
+      await page.waitForSelector('.tab-page.active .ru-reveal.ok');
+      await shot('28-russian-typing');
+      await page.keyboard.press('Control+W');
+    });
+
     await step('the palette runs anything by name; New file makes a C program; the outline lists it', async () => {
       await page.keyboard.press('Control+Shift+P');
       await page.waitForSelector('.palette input:focus');

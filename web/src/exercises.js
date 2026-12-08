@@ -79,6 +79,10 @@ function render() {
   }
   // programs you build a milestone at a time (tracks.js)
   listEl.append(trackRows());
+  // not code: a language for people (russian.js)
+  listEl.append(h('div', { class: 'tree-group' }, 'Languages'),
+    h('button', { type: 'button', class: 'tree-row ex-row', title: 'The alphabet, words with spaced repetition, typing in Cyrillic', onclick: () => runCommand('learn.russian') },
+      h('span', { class: 'ex-status', 'aria-hidden': 'true' }, 'Я'), h('span', { class: 'name' }, 'Russian'), h('span', { class: 'ex-meta' }, 'Русский')));
 }
 
 // ------------------------------------------------------------------ the exercise tab

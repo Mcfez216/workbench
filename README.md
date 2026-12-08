@@ -82,8 +82,8 @@ retro look.
 
 ## The course vaults
 
-Three Obsidian vaults come with the app, in `vaults/`: **CPP-Path** (C++),
-**C-Path** (C) and **Rust-Path** (Rust, 52 notes), a phase-by-phase course each, with runnable examples, check
+Four Obsidian vaults come with the app, in `vaults/`: **CPP-Path** (C++),
+**C-Path** (C), **Rust-Path** (Rust, 52 notes) and **Russian-Path** (the Russian language), a phase-by-phase course each, with runnable examples, check
 yourself questions (they become flashcards), cheat sheets, phase gates and a
 light Star Wars theme. Open either folder in Obsidian, or just start the app:
 
@@ -152,6 +152,17 @@ autism, or just tired). All built in; all optional.
 | **Secure coding** | Security → Secure-coding check: clang-tidy's CERT rules. In the editor, `gets`, `strcpy`, `sprintf`, `system`, `rand`... are underlined with why and what to use instead. |
 | **Checkpoints** | The Checkpoint button saves everything as it is (git without the staging, noting whether the build was green); Git → Go back returns to any checkpoint after saving the present, so nothing is ever lost. |
 | **Journal and tests** | Learn → Project journal: `JOURNAL.md` with today's heading (Did, Learned, Stuck on, Next; the Next line feeds "Where was I?"). Learn → Write a test for this function: a test file for the function under the cursor, added to CMake. |
+
+## Learning Russian
+
+Not code, but the same way of learning. Learn → **Russian** opens a trainer:
+
+- **Alphabet**: a letter, pick its sound (or the other way round), the letters you miss coming back more often. The "false friends" (В, Н, Р, С, У, Х) get their own warnings.
+- **Words**: 214 everyday words with their stress marked (greetings, people, numbers, time, food, places, verbs, and the words a programmer needs: оши́бка, переме́нная, указа́тель...), by topic. First Russian to English; once you know a word, English to Russian, typed. Spaced repetition: a word you get right comes back after 1, 2, 4, 8, 16 days; a miss comes back today.
+- **Type it**: copy Russian words to learn to type Cyrillic. No Russian keyboard needed: with *phonetic typing* on, `privet` becomes `привет` as you type.
+- 🔊 says each word aloud when the computer has a Russian voice (Windows: Settings → Time & language → Speech → Add voices → Russian).
+
+The **Russian-Path** vault is the course: the alphabet and sounds (stress, vowel reduction), first words, gender, plurals, numbers, the six cases one at a time, verbs (the two present-tense patterns, past, aspect, future, verbs of motion), and everyday Russian (the café, getting around, time, and Russian for programmers), with cheat sheets and phase gates. Every question and cheat-sheet row is a flashcard in Revise. Guides → Get new course notes adds it if you already have the others.
 
 ## Install
 

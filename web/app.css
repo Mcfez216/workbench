@@ -1040,3 +1040,26 @@ html[data-pixel="yes"] .lib-name { font-weight: normal; color: var(--accent); }
 .asmcmp > * { flex: none; }
 .asmcmp-tools select { min-width: 9ch; }
 .asmcmp-code { white-space: pre; }
+
+/* ---- Russian */
+.russian { max-width: 90ch; }
+.ru-head { display: flex; flex-wrap: wrap; gap: 1em; align-items: center; }
+.ru-head h1 { margin: 0.3em 0; font-weight: normal; color: var(--accent); }
+.ru-card { border: 1px solid var(--panel-border); padding: 0.8em 2ch; margin: 0.8em 0; }
+html[data-retro="no"] .ru-card { border-radius: var(--radius); }
+.ru-big { font-size: 3em; margin: 0.2em 0; font-family: "DejaVu Sans", "Segoe UI", sans-serif; }
+.ru-word { font-size: 2em; margin: 0.3em 0; font-family: "DejaVu Sans", "Segoe UI", sans-serif; }
+.ru-mid { font-size: 1.25em; font-family: "DejaVu Sans", "Segoe UI", sans-serif; }
+.ru-sound { font-size: 1.3em; margin: 0.4em 0; color: var(--accent); }
+.ru-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(22ch, 1fr)); gap: 0.6em; margin: 0.6em 0; }
+.ru-option { text-align: left; white-space: normal; }
+.ru-option.ru-letter { font-size: 1.6em; text-align: center; font-family: "DejaVu Sans", "Segoe UI", sans-serif; }
+.ru-option.right { outline: 2px solid var(--ok); }
+.ru-option.wrong { outline: 2px solid var(--error); }
+.ru-reveal { margin-top: 0.6em; padding-top: 0.4em; border-top: 1px dashed var(--panel-border); }
+.ru-reveal.ok p:first-child { color: var(--ok); }
+.ru-input { width: 100%; box-sizing: border-box; font-size: 1.3em; font-family: "DejaVu Sans", "Segoe UI", sans-serif; margin: 0.3em 0; }
+.ru-table table { border-collapse: collapse; margin-top: 0.4em; }
+.ru-table td { padding: 0.1em 1.5ch 0.1em 0; vertical-align: top; }
+.ru-table tr.known td:first-child { color: var(--ok); }
+.ru-say { margin-left: 0.5ch; }

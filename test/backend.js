@@ -888,15 +888,32 @@ async function test(name, fn) {
     assert.match(wrong.explain, /fraction/);
   });
 
+  await test('Russian: the trainer\'s data is well formed (stress on vowels), phonetic typing works, and the Russian-Path vault makes flashcards', async () => {
+    const ru = await import('../web/src/russian-data.js');
+    assert.strictEqual(ru.ALPHABET.length, 33);
+    assert.ok(ru.WORDS.length >= 200);
+    for (const [w] of ru.WORDS) assert.ok(![...w].some((c, i, a) => c === '́' && !/[аеёиоуыэюя]/i.test(a[i - 1] || '')), w);
+    assert.strictEqual(ru.toCyrillic('Privet, kak dela? shchi yolka'), 'Привет, как дела? щи ёлка');
+    assert.strictEqual(ru.toLatin('Здра́вствуйте'), 'Zdravstvuyte');
+    assert.ok(ru.sameRussian('еж', 'ёж') && ru.sameRussian('приве́т', 'Привет!') && !ru.sameRussian('мат', 'мать'));
+    const vault = path.join(__dirname, '..', 'vaults', 'Russian-Path');
+    const notes = [];
+    const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith('.md')) notes.push(p); } };
+    walk(vault);
+    assert.ok(notes.length >= 30, `${notes.length} notes`);
+    const questions = notes.map((f) => (fs.readFileSync(f, 'utf8').match(/^> \[!question\]/gm) || []).length).reduce((a, b) => a + b, 0);
+    assert.ok(questions >= 80, `${questions} flashcard questions`);
+  });
+
   await test('course vaults: copied to ~/Notes on the first start; new notes later, your edits never replaced', async () => {
     const { execFileSync } = require('child_process');
     const home = fs.mkdtempSync(path.join(HOME, 'first-'));
     const run = (code) => JSON.parse(execFileSync(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..'), env: { ...process.env, HOME: home, XDG_CONFIG_HOME: '', XDG_DATA_HOME: '' }, encoding: 'utf8' }));
     const first = run(`const c = require('./server/config').load(); console.log(JSON.stringify(c.vaults))`);
-    assert.deepStrictEqual(first, [{ path: path.join(home, 'Notes', 'C-Path'), name: 'C-Path' }, { path: path.join(home, 'Notes', 'CPP-Path'), name: 'CPP-Path' }, { path: path.join(home, 'Notes', 'Rust-Path'), name: 'Rust-Path' }]);
+    assert.deepStrictEqual(first, [{ path: path.join(home, 'Notes', 'C-Path'), name: 'C-Path' }, { path: path.join(home, 'Notes', 'CPP-Path'), name: 'CPP-Path' }, { path: path.join(home, 'Notes', 'Russian-Path'), name: 'Russian-Path' }, { path: path.join(home, 'Notes', 'Rust-Path'), name: 'Rust-Path' }]);
     const cpp = path.join(home, 'Notes', 'CPP-Path');
     assert.ok(fs.existsSync(path.join(cpp, 'CPP Start Here.md')) && fs.existsSync(path.join(home, 'Notes', 'C-Path', 'C Start Here.md')));
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(home, '.config', 'cpp-path-workbench', 'config.json'), 'utf8')).vaults.map((v) => v.name), ['C-Path', 'CPP-Path', 'Rust-Path'], 'remembered');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(home, '.config', 'cpp-path-workbench', 'config.json'), 'utf8')).vaults.map((v) => v.name), ['C-Path', 'CPP-Path', 'Russian-Path', 'Rust-Path'], 'remembered');
     // your changes: an edited note, a daily note, a deleted note
     const edited = path.join(cpp, 'CPP Done Log.md');
     fs.writeFileSync(edited, '# My log\n');
