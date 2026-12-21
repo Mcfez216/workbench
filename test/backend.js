@@ -89,6 +89,15 @@ async function test(name, fn) {
     assert.ok(!(await call('pty.list')).some((x) => x.id === t.id));
   });
 
+  if (process.platform !== 'win32') await test('terminal: closing one the moment it opens never hangs up the app itself', async () => {
+    // each opener has a process group of its own, as the app does; before the
+    // fix the hang-up reached that group about half the time
+    const { spawn } = require('child_process');
+    const opener = `const p = require('child_process').spawn('python3', [${JSON.stringify(path.join(__dirname, '..', 'server', 'pty_helper.py'))}, '/', '/bin/sh', '-c', 'sleep 5'], { stdio: ['pipe', 'ignore', 'ignore'] }); p.stdin.end(); p.on('close', () => process.exit(0));`;
+    const ends = await Promise.all(Array.from({ length: 12 }, () => new Promise((r) => spawn(process.execPath, ['-e', opener], { detached: true, stdio: 'ignore' }).on('close', (code, signal) => r(signal || code)))));
+    assert.deepStrictEqual(ends, ends.map(() => 0));
+  });
+
   await test('parse: g++ and clang template errors point at your line; ld, CMake, Catch2, UBSan, Watcom too', async () => {
     const { OutputParser, catchSummary, ctestLine } = require('../server/parse');
     const run = (text, cwd = '/w') => { const p = new OutputParser(cwd); for (const l of text.split('\n')) p.line(l); return p.problems; };

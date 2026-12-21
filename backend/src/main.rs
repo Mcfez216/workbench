@@ -8,11 +8,12 @@
 //! which half answered.
 //!
 //! Reading order: `rpc` (messages in and out), `state` (the smallest group of
-//! methods), `files`, `http`, `node`.
+//! methods), `files`, `http`, `node`, `parse`.
 
 mod files;
 mod http;
 mod node;
+mod parse;
 mod paths;
 mod rpc;
 mod state;
@@ -63,6 +64,13 @@ fn options() -> Result<Options, String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // `mhde-backend --parse FOLDER < build.log`: the problems in saved output
+    // from a tool that ran in FOLDER, as JSON
+    if let [_, flag, cwd] = std::env::args().collect::<Vec<_>>().as_slice()
+        && flag == "--parse"
+    {
+        return parse::saved_output(cwd);
+    }
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

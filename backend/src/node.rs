@@ -1,5 +1,8 @@
 //! The Node half: server/bridge.js, a child process that answers every method
 //! that hasn't been moved to Rust. One JSON message per line, each way.
+//!
+//! It works the other way round too: Node code that isn't moved yet can ask
+//! for something that is ([`Asked`]).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -8,12 +11,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Deserialize;
-use serde_json::value::RawValue;
+use serde_json::value::{RawValue, to_raw_value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-use crate::rpc::{Window, Windows};
+use crate::parse::Parser;
+use crate::rpc::{Answer, Window, Windows};
 
 const GONE: &str = "The Node half of the backend has stopped. Your files are safe to save; then restart the app";
 
@@ -44,6 +48,16 @@ impl Sender {
         w.from.insert(ours, (window, id.to_string()));
     }
 
+    fn answer_node(&self, ask: u64, result: Answer) {
+        let text = match result {
+            Ok(r) => format!("{{\"answer\":{ask},\"r\":{}}}\n", r.get()),
+            Err(e) => format!("{{\"answer\":{ask},\"e\":{}}}\n", serde_json::Value::from(e)),
+        };
+        if let Some(pipe) = &self.0.lock().unwrap().pipe {
+            let _ = pipe.send(text);
+        }
+    }
+
     /// Node has gone: tell everyone who is still waiting, and stop accepting
     fn stopped(&self) {
         let mut w = self.0.lock().unwrap();
@@ -65,6 +79,12 @@ struct FromNode<'a> {
     #[serde(borrow)]
     r: Option<&'a RawValue>,
     e: Option<String>,
+    /// Or: a question from Node, with `m` and `p` as in a window's message
+    ask: Option<u64>,
+    #[serde(default)]
+    m: String,
+    #[serde(borrow)]
+    p: Option<&'a RawValue>,
 }
 
 impl Node {
@@ -113,12 +133,59 @@ impl Node {
     }
 }
 
+/// What Node can ask for
+#[derive(Default)]
+struct Asked {
+    /// The builds and programs running now, by the number Node gave each
+    parsers: HashMap<u64, Parser>,
+}
+
+#[derive(Deserialize)]
+struct Feed {
+    id: u64,
+    cwd: String,
+    source: Option<String>,
+    lines: Vec<String>,
+    /// Send back the problems so far
+    want: bool,
+    /// There are no more lines
+    end: bool,
+}
+
+impl Asked {
+    fn call(&mut self, method: &str, params: &str) -> Answer {
+        match method {
+            "parse.feed" => {
+                let f: Feed = serde_json::from_str(params).map_err(|e| format!("{method}: {e}"))?;
+                let parser = self.parsers.entry(f.id).or_insert_with(|| Parser::new(&f.cwd, f.source));
+                for line in &f.lines {
+                    parser.line(line);
+                }
+                // Not rpc::answer: Node compares these paths with its own, so
+                // on Windows they keep their backslashes until it passes them on
+                let problems = to_raw_value(&f.want.then(|| parser.problems())).map_err(|e| e.to_string());
+                if f.end {
+                    self.parsers.remove(&f.id);
+                }
+                problems
+            }
+            _ => Err(format!("Unknown method {method}")),
+        }
+    }
+}
+
 async fn read_answers(mut lines: Lines<BufReader<ChildStdout>>, sender: Sender, windows: Arc<Windows>) {
+    let mut asked = Asked::default();
     while let Ok(Some(line)) = lines.next_line().await {
         let Ok(msg) = serde_json::from_str::<FromNode>(&line) else {
             eprintln!("from Node, not a message: {line}");
             continue;
         };
+        if let Some(ask) = msg.ask {
+            // here and now: a program's lines have to be read in order
+            sender.answer_node(ask, asked.call(&msg.m, msg.p.map_or("{}", RawValue::get)));
+            continue;
+        }
         let Some(id) = msg.id else {
             windows.broadcast(line.into());
             continue;

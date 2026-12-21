@@ -73,6 +73,39 @@ function plain(v, w) {
   return Array.isArray(v) && v[0] && v[0].line ? JSON.parse(text).sort((a, b) => JSON.stringify(a) < JSON.stringify(b) ? -1 : 1) : JSON.parse(text);
 }
 
+// The two parsers of tool output, on real output (tool-output.json, recorded
+// from these tests) and on the same output damaged at random: lines lost,
+// moved, cut short, or with something odd in the middle.
+function parsers() {
+  const { spawnSync } = require('child_process');
+  const { OutputParser } = require('../server/parse');
+  const real = require('./tool-output.json');
+  const everyLine = real.flatMap((t) => t.split('\n'));
+  const odd = ['', '\r', '\t', ' ', 'é', '→', ':0:', '::', '\x1b[0m', '\x1b[', 'error: ', 'note: ', '12', '٣', '\u00a0', '(', '"'];
+  const seed = Number(process.env.SEED) || Date.now() % 1e9;     // SEED=n repeats a run
+  let x = seed;
+  const pick = (n) => { x = (x * 1103515245 + 12345) & 0x7fffffff; return Math.floor((x / 0x80000000) * n); };
+  const damaged = () => {
+    const l = real[pick(real.length)].split('\n');
+    for (let i = pick(12); i >= 0; i--) {
+      const k = pick(l.length || 1), s = l[k] || '', c = pick(s.length + 1), j = pick(l.length || 1);
+      [() => l.splice(k, 1), () => l.splice(k, 0, everyLine[pick(everyLine.length)]), () => { l[k] = s.slice(0, c) + odd[pick(odd.length)] + s.slice(c + pick(3)); },
+        () => { l[k] = s.slice(c); }, () => { l[k] = l[j] || ''; l[j] = s; }][pick(5)]();
+    }
+    return l.join('\n');
+  };
+  const cases = [...real, ...Array.from({ length: 500 }, damaged)];
+  let bad = 0;
+  for (const text of cases) {
+    const p = new OutputParser('/w');
+    for (const line of text.split('\n')) p.line(line);
+    const said = spawnSync(rust.binary(), ['--parse', '/w'], { input: text, encoding: 'utf8' }).stdout;
+    try { assert.deepStrictEqual(JSON.parse(said), JSON.parse(JSON.stringify(p.problems))); } catch (e) { if (bad++ < 3) console.log(`  FAIL  parsing:\n${text}\n${e.message}`); }
+  }
+  console.log(`parity: ${cases.length - bad}/${cases.length} tool outputs read the same (SEED=${seed})`);
+  return bad;
+}
+
 (async () => {
   const said = [];
   for (const [name, start] of [['node-side', node.startServer], ['rust-side', rust.startServer]]) {
@@ -98,11 +131,12 @@ function plain(v, w) {
       await again.close();
     } else await c.close();
   }
-  let bad = 0;
+  let bad = parsers();
+  let same = 0;
   said[0].forEach((n, i) => {
-    try { assert.deepStrictEqual(said[1][i], n); } catch (e) { bad++; console.log(`  FAIL  ${n[0]} ${JSON.stringify(n[1])}\n${e.message.split('\n').slice(0, 30).join('\n')}`); }
+    try { assert.deepStrictEqual(said[1][i], n); same++; } catch (e) { bad++; console.log(`  FAIL  ${n[0]} ${JSON.stringify(n[1])}\n${e.message.split('\n').slice(0, 30).join('\n')}`); }
   });
-  console.log(`parity: ${said[0].length - bad}/${said[0].length} answers the same from Node and Rust`);
+  console.log(`parity: ${same}/${said[0].length} answers the same from Node and Rust`);
   fs.rmSync(HOME, { recursive: true, force: true });
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

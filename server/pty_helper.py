@@ -39,6 +39,9 @@ def hang_up(pid, fd, sig):
         groups.add(os.tcgetpgrp(fd))
     except OSError:
         pass
+    # Never the app's own group. In the moment after the fork the shell is still
+    # in it, and the terminal has no foreground group yet (0: "my own" to killpg).
+    groups -= {0, os.getpgrp()}
     for g in groups:
         try:
             os.killpg(g, sig)

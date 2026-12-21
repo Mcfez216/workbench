@@ -14,7 +14,7 @@ const os = require('os');
 const config = require('./config');
 const platform = require('./platform');
 const pty = require('./pty');
-const { OutputParser } = require('./parse');
+const { openParser } = require('./problems');
 
 let api;
 const runs = new Map();
@@ -23,7 +23,7 @@ let nextRun = 1;
 // ------------------------------------------------------------------ running tools
 function execStream({ cmd, args, cwd, title, env, source, input, quiet, onLine, timeoutMs }) {
   const runId = String(nextRun++);
-  const parser = new OutputParser(cwd, { source });
+  const parser = openParser(cwd, { source });
   let partial = '';
   let output = '';
   const child = spawn(cmd, args, { cwd, env: { ...process.env, LC_ALL: 'C', ...env } });
@@ -44,20 +44,20 @@ function execStream({ cmd, args, cwd, title, env, source, input, quiet, onLine, 
   if (timeoutMs) {
     timer = setTimeout(() => { onText(`\n[stopped after ${Math.round(timeoutMs / 1000)} s: an endless loop?]\n`); child.kill('SIGKILL'); }, timeoutMs);
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let done = false;
-    const finish = (code) => {
+    const finish = async (code) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       if (partial) { parser.line(partial); if (onLine) onLine(partial); }
       runs.delete(runId);
-      const result = { runId, code, problems: parser.problems, title };
+      const result = { runId, code, problems: await parser.end(), title };
       if (!quiet) api.broadcast('build.done', result);
       resolve({ ...result, output });
     };
-    child.on('error', (err) => { onText(`\n${cmd}: ${err.code === 'ENOENT' ? `not installed (${hint(cmd)})` : err.message}\n`); finish(127); });
-    child.on('close', (code, signal) => finish(code === null ? 128 + (os.constants.signals[signal] || 0) : code));
+    child.on('error', (err) => { onText(`\n${cmd}: ${err.code === 'ENOENT' ? `not installed (${hint(cmd)})` : err.message}\n`); finish(127).catch(reject); });
+    child.on('close', (code, signal) => finish(code === null ? 128 + (os.constants.signals[signal] || 0) : code).catch(reject));
   });
 }
 
@@ -91,24 +91,26 @@ function runProgram({ cwd, command, title, env, flags }) {
 }
 
 function sanitizerWatch(cwd, title) {
-  const parser = new OutputParser(cwd);
+  const parser = openParser(cwd);
   let partial = '';
   let reported = 0;
-  const flush = () => {
-    if (parser.problems.length > reported) {
-      if (process.env.CPW_DEBUG) console.error(`[runtime] ${title}: ${parser.problems.length} (was ${reported}) at ${new Date().toISOString()}`);
-      reported = parser.problems.length;
-      api.broadcast('build.runtime', { title, problems: parser.problems });
+  const flush = async (last) => {
+    const problems = await (last ? parser.end() : parser.problems());
+    if (problems.length > reported) {
+      if (process.env.CPW_DEBUG) console.error(`[runtime] ${title}: ${problems.length} (was ${reported}) at ${new Date().toISOString()}`);
+      reported = problems.length;
+      api.broadcast('build.runtime', { title, problems });
     }
   };
+  const failed = (e) => console.error(`problems: ${e.message}`);
   return {
     onData(text) {
       const lines = (partial + text).split(/\r?\n/);
       partial = lines.pop();
       for (const l of lines) parser.line(l);
-      if (/ABORTING|runtime error|SUMMARY: |RUST_BACKTRACE|panicked at/.test(text)) flush();
+      if (/ABORTING|runtime error|SUMMARY: |RUST_BACKTRACE|panicked at/.test(text)) flush(false).catch(failed);
     },
-    onExit() { if (partial) parser.line(partial); flush(); },
+    onExit() { if (partial) parser.line(partial); flush(true).catch(failed); },
   };
 }
 

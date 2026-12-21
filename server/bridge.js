@@ -16,6 +16,24 @@ console.log = console.info = console.debug = console.error;
 const { attachPipe, api } = require('./index');
 
 const receive = attachPipe((line) => out.write(line + '\n'));
+
+// The other way round: this half asks Rust to do something that has moved.
+//   {"ask": 3, "m": "parse.feed", "p": {...}}  ->  {"answer": 3, "r": ...} or {"answer": 3, "e": "..."}
+const asked = new Map();
+let nextAsk = 1;
+require('./problems').useRust((m, p) => new Promise((resolve, reject) => {
+  const ask = nextAsk++;
+  asked.set(ask, { resolve, reject });
+  out.write(JSON.stringify({ ask, m, p }) + '\n');
+}));
+function incoming(line) {
+  if (!line.startsWith('{"answer":')) return receive(line);
+  const msg = JSON.parse(line);
+  const a = asked.get(msg.answer);
+  asked.delete(msg.answer);
+  if ('e' in msg) a.reject(new Error(msg.e)); else a.resolve(msg.r);
+}
+
 let stopping = false;
 function stop() {
   if (stopping) return;
@@ -25,7 +43,7 @@ function stop() {
 }
 
 require('readline').createInterface({ input: process.stdin, crlfDelay: Infinity })
-  .on('line', receive)
+  .on('line', incoming)
   .on('close', stop);        // Rust closed the pipe, or is gone
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

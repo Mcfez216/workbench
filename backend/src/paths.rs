@@ -33,7 +33,7 @@ pub fn abs(p: &str) -> Result<PathBuf, String> {
 }
 
 /// Work out . and .. on paper, without looking at the disk
-fn tidy(p: &Path) -> PathBuf {
+pub fn tidy(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {
