@@ -10,68 +10,23 @@
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const config = require('./config');
 const platform = require('./platform');
 const pty = require('./pty');
+const run = require('./run');
 const { openParser } = require('./problems');
 
 let api;
-const runs = new Map();
-let nextRun = 1;
 
 // ------------------------------------------------------------------ running tools
-function execStream({ cmd, args, cwd, title, env, source, input, quiet, onLine, timeoutMs }) {
-  const runId = String(nextRun++);
-  const parser = openParser(cwd, { source });
-  let partial = '';
-  let output = '';
-  const child = spawn(cmd, args, { cwd, env: { ...process.env, LC_ALL: 'C', ...env } });
-  runs.set(runId, child);
-  if (!quiet) api.broadcast('build.start', { runId, title, command: [cmd, ...args].join(' '), cwd });
-  const onText = (text) => {
-    if (!quiet) api.broadcast('build.output', { runId, text });
-    if (output.length < 4 * 1024 * 1024) output += text;
-    const lines = (partial + text).split('\n');
-    partial = lines.pop();
-    for (const line of lines) { parser.line(line); if (onLine) onLine(line); }
-  };
-  child.stdout.on('data', (b) => onText(b.toString('utf8')));
-  child.stderr.on('data', (b) => onText(b.toString('utf8')));
-  if (input !== undefined) child.stdin.end(input); else child.stdin.end();
-  child.stdin.on('error', () => {});
-  let timer = null;
-  if (timeoutMs) {
-    timer = setTimeout(() => { onText(`\n[stopped after ${Math.round(timeoutMs / 1000)} s: an endless loop?]\n`); child.kill('SIGKILL'); }, timeoutMs);
-  }
-  return new Promise((resolve, reject) => {
-    let done = false;
-    const finish = async (code) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      if (partial) { parser.line(partial); if (onLine) onLine(partial); }
-      runs.delete(runId);
-      const result = { runId, code, problems: await parser.end(), title };
-      if (!quiet) api.broadcast('build.done', result);
-      resolve({ ...result, output });
-    };
-    child.on('error', (err) => { onText(`\n${cmd}: ${err.code === 'ENOENT' ? `not installed (${hint(cmd)})` : err.message}\n`); finish(127).catch(reject); });
-    child.on('close', (code, signal) => finish(code === null ? 128 + (os.constants.signals[signal] || 0) : code).catch(reject));
-  });
-}
+// run.js's stream(), which also says how to install what's missing
+function execStream(opts) { return run.stream({ ...opts, hint: hint(opts.cmd) }); }
 
 // "not installed (sudo apt install clang-tidy)": the line for this system
 function hint(cmd) {
   const tool = path.basename(cmd);
   if (tool === 'owcc') return 'bash scripts/install-open-watcom.sh, note 0.4';
   return require('./distro').installHint(tool);
-}
-
-function cancel({ runId }) {
-  const c = runs.get(String(runId));
-  if (c) c.kill('SIGTERM');
-  return !!c;
 }
 
 // (on Windows: ; between folders, and clang finds clang.exe)
@@ -427,7 +382,7 @@ function tools() {
 
 function init(a) {
   api = a;
-  a.register('build.cancel', cancel);
+  run.init(a);
   a.register('build.single', buildSingle);
   a.register('build.debugSingle', debugSingle);
   a.register('build.valgrind', valgrindSingle);

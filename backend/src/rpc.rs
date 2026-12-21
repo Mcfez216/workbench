@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 use tokio::sync::{mpsc::UnboundedSender, watch};
 
-use crate::{files, node, state::State};
+use crate::{files, node, run::Runs, state::State};
 
 /// A method's answer: JSON, or a sentence to show
 pub type Answer = Result<Box<RawValue>, String>;
@@ -42,6 +42,7 @@ pub struct App {
     pub windows: Arc<Windows>,
     pub node: node::Sender,
     pub state: Arc<State>,
+    pub runs: Arc<Runs>,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +66,7 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
             let result = app.state.call(m, params);
             window.reply(req.id.get(), result);
         }
+        "build.cancel" => window.reply(req.id.get(), app.runs.cancel(params)),
         // Touches the disk, which can be slow: on a thread of its own, so a
         // big search doesn't hold up typing in a terminal
         m if files::METHODS.contains(&m) => {
@@ -154,6 +156,12 @@ impl Windows {
         let mut open = self.open.lock().unwrap();
         open.remove(&key);
         self.count.send_replace((open.len(), true));
+    }
+    /// Tell every window something happened
+    pub fn event(&self, name: &str, data: impl Serialize) {
+        if let Ok(d) = answer(data) {
+            self.broadcast(format!(r#"{{"ev":"{name}","d":{}}}"#, d.get()).into());
+        }
     }
     pub fn broadcast(&self, text: Arc<str>) {
         for w in self.open.lock().unwrap().values() {

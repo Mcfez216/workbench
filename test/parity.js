@@ -106,6 +106,85 @@ function parsers() {
   return bad;
 }
 
+// Programs: run.js in this process (Node), and the same calls answered by
+// Rust. Everything a window is told about them has to be the same too.
+async function programs() {
+  const run = require('../server/run');
+  const problems = require('../server/problems');
+  const sh = (script, more) => ({ cmd: 'sh', args: ['-c', script], cwd: HOME, title: 'a program', hint: 'how to get it', ...more });
+  const streams = [
+    sh('echo "a.c:3:5: error: no"; echo "b.c:1:1: warning: hm" >&2; exit 2'), sh('printf "no newline: é→😀"'), sh('cat; exit 0', { input: 'typed\n', quiet: true }),
+    sh('kill -ABRT $$'), sh('echo $LC_ALL $MINE', { env: { MINE: 'mine' } }), sh('echo x; sleep 20 & sleep 20', { timeoutMs: 700 }),
+    sh('', { cmd: 'no-such-tool' }), sh('make -s 2>&1', { source: 'make' }), sh(`i=0; while [ $i -lt 3000 ]; do echo "line $i é→😀 ................................................"; i=$((i+1)); done`),
+  ];
+  const captures = [
+    sh('cat; echo no >&2; exit 4', { input: 'in é' }), sh('kill -SEGV $$'), sh('sleep 20 & sleep 20', { timeoutMs: 500 }), sh('yes', { maxOut: 5000, stopWhenFull: true }),
+    sh('', { cmd: 'no-such-tool' }), sh('echo 123456; echo 123456 >&2', { maxOut: 3, maxErr: 4 }), sh('exit 0', { input: 'x'.repeat(1e6) }),
+  ];
+  const all = async () => {
+    const got = [];
+    for (const s of streams) {
+      const lines = [];
+      const r = await run.stream({ ...s, onLine: s.quiet ? undefined : (l) => lines.push(l) });
+      got.push([s.args[1], { ...r, runId: 0 }, lines]);
+    }
+    for (const c of captures) got.push([c.args[1], { ...await run.capture(c), ms: 0 }]);
+    return got;
+  };
+  // what windows are told, with output joined up: it arrives in any pieces
+  const told = (events) => {
+    const out = [];
+    for (const { ev, d } of events) {
+      const last = out[out.length - 1];
+      if (ev === 'build.output' && last && last.ev === ev) last.d.text += d.text;
+      else out.push({ ev, d: { ...d, runId: 0 } });
+    }
+    return out;
+  };
+  let events = [];
+  run.init({ register() {}, broadcast: (ev, d) => events.push(JSON.parse(JSON.stringify({ ev, d }))), onExit: [] });
+  const fromNode = [await all(), told(events)];
+
+  // Rust, with this process standing in for bridge.js
+  const stub = path.join(HOME, 'server');
+  fs.mkdirSync(stub, { recursive: true });
+  fs.writeFileSync(path.join(stub, 'bridge.js'), `require('net').connect(process.env.PARITY_PORT).on('connect', function () { process.stdin.pipe(this); this.pipe(process.stdout); }).on('close', () => process.exit()); process.stdout.write('{"ready":true}\\n');`);
+  const net = require('net'), { spawn } = require('child_process');
+  const server = net.createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => server.on('listening', r));
+  const child = spawn(rust.binary(), ['--root', HOME, '--node', process.execPath, '--child'], { env: { ...process.env, PARITY_PORT: server.address().port }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const where = new Promise((r) => child.stdout.once('data', (d) => r(JSON.parse(d))));
+  const pipe = await new Promise((r) => server.once('connection', r));
+  const asked = new Map();
+  let next = 1;
+  require('readline').createInterface({ input: pipe }).on('line', (line) => {
+    const m = JSON.parse(line), a = asked.get(m.answer);
+    if (m.part) a.part(m.part); else if (m.e) a.reject(new Error(m.e)); else a.resolve(m.r);
+  });
+  const ask = (m, p, part) => new Promise((resolve, reject) => { asked.set(next, { resolve, reject, part }); pipe.write(JSON.stringify({ ask: next++, m, p }) + '\n'); });
+  const { origin, token } = await where;
+  const ws = new (require('ws'))(origin.replace('http', 'ws') + '/ws', { headers: { Origin: origin, Cookie: `cpw=${token}` } });
+  await new Promise((r) => ws.on('open', r));
+  events = [];
+  ws.on('message', (raw) => events.push(JSON.parse(raw)));
+  run.useRust(ask);
+  const answers = await all();
+  await new Promise((r) => setTimeout(r, 200));
+  const fromRust = [answers, told(events)];
+  run.useRust(null);
+  problems.useRust(null);
+  ws.terminate();
+  child.stdin.end();
+  await new Promise((r) => child.on('close', r));
+  server.close();
+  let bad = 0;
+  fromNode.forEach((part, k) => part.forEach((n, i) => {
+    try { assert.deepStrictEqual(JSON.parse(JSON.stringify(fromRust[k][i] ?? null)), JSON.parse(JSON.stringify(n))); } catch (e) { bad++; console.log(`  FAIL  running ${JSON.stringify(n).slice(0, 200)}\n${e.message.slice(0, 1500)}`); }
+  }));
+  console.log(`parity: ${fromNode[0].length} programs run by both; ${bad} differences in ${fromNode[0].length + fromNode[1].length} answers and events`);
+  return bad;
+}
+
 (async () => {
   const said = [];
   for (const [name, start] of [['node-side', node.startServer], ['rust-side', rust.startServer]]) {
@@ -131,7 +210,7 @@ function parsers() {
       await again.close();
     } else await c.close();
   }
-  let bad = parsers();
+  let bad = parsers() + await programs();
   let same = 0;
   said[0].forEach((n, i) => {
     try { assert.deepStrictEqual(said[1][i], n); same++; } catch (e) { bad++; console.log(`  FAIL  ${n[0]} ${JSON.stringify(n[1])}\n${e.message.split('\n').slice(0, 30).join('\n')}`); }

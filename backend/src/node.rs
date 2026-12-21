@@ -10,7 +10,8 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
@@ -18,6 +19,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use crate::parse::Parser;
 use crate::rpc::{Answer, Window, Windows};
+use crate::run::{self, Runs};
 
 const GONE: &str = "The Node half of the backend has stopped. Your files are safe to save; then restart the app";
 
@@ -49,10 +51,15 @@ impl Sender {
     }
 
     fn answer_node(&self, ask: u64, result: Answer) {
-        let text = match result {
-            Ok(r) => format!("{{\"answer\":{ask},\"r\":{}}}\n", r.get()),
-            Err(e) => format!("{{\"answer\":{ask},\"e\":{}}}\n", serde_json::Value::from(e)),
-        };
+        match result {
+            Ok(r) => self.tell_node(ask, "r", r.get()),
+            Err(e) => self.tell_node(ask, "e", &serde_json::Value::from(e).to_string()),
+        }
+    }
+
+    /// `key`: r (the answer), e (an error) or part (something before the answer)
+    fn tell_node(&self, ask: u64, key: &str, json: &str) {
+        let text = format!("{{\"answer\":{ask},\"{key}\":{json}}}\n");
         if let Some(pipe) = &self.0.lock().unwrap().pipe {
             let _ = pipe.send(text);
         }
@@ -88,7 +95,7 @@ struct FromNode<'a> {
 }
 
 impl Node {
-    pub async fn start(program: &str, root: &Path, windows: Arc<Windows>) -> Result<Node, String> {
+    pub async fn start(program: &str, root: &Path, windows: Arc<Windows>, runs: Arc<Runs>) -> Result<Node, String> {
         let mut cmd = Command::new(program);
         cmd.arg(root.join("server").join("bridge.js")).stdin(Stdio::piped()).stdout(Stdio::piped());
         #[cfg(windows)]
@@ -116,7 +123,7 @@ impl Node {
         });
 
         let sender = Sender(Arc::new(Mutex::new(Waiting { next: 1, from: HashMap::new(), pipe: Some(pipe) })));
-        tokio::spawn(read_answers(lines, sender.clone(), windows));
+        tokio::spawn(read_answers(lines, sender.clone(), windows, runs));
         Ok(Node { child, sender })
     }
 
@@ -134,8 +141,10 @@ impl Node {
 }
 
 /// What Node can ask for
-#[derive(Default)]
 struct Asked {
+    node: Sender,
+    windows: Arc<Windows>,
+    runs: Arc<Runs>,
     /// The builds and programs running now, by the number Node gave each
     parsers: HashMap<u64, Parser>,
 }
@@ -153,37 +162,65 @@ struct Feed {
 }
 
 impl Asked {
-    fn call(&mut self, method: &str, params: &str) -> Answer {
+    /// Answer now if it's quick; a program that runs gets a task of its own
+    fn call(&mut self, ask: u64, method: &str, params: &str) {
+        let node = self.node.clone();
         match method {
-            "parse.feed" => {
-                let f: Feed = serde_json::from_str(params).map_err(|e| format!("{method}: {e}"))?;
-                let parser = self.parsers.entry(f.id).or_insert_with(|| Parser::new(&f.cwd, f.source));
-                for line in &f.lines {
-                    parser.line(line);
+            "parse.feed" => node.answer_node(ask, args(method, params).and_then(|f| self.feed(&f))),
+            "run.stream" => match args::<run::Stream>(method, params) {
+                Ok(p) => {
+                    let (runs, windows) = (self.runs.clone(), self.windows.clone());
+                    tokio::spawn(async move {
+                        let part = |lines: &[String]| node.tell_node(ask, "part", &serde_json::json!(lines).to_string());
+                        let done = runs.stream(p, &windows, part).await;
+                        node.answer_node(ask, native(&done));
+                    });
                 }
-                // Not rpc::answer: Node compares these paths with its own, so
-                // on Windows they keep their backslashes until it passes them on
-                let problems = to_raw_value(&f.want.then(|| parser.problems())).map_err(|e| e.to_string());
-                if f.end {
-                    self.parsers.remove(&f.id);
+                Err(e) => node.answer_node(ask, Err(e)),
+            },
+            "run.capture" => match args::<run::Capture>(method, params) {
+                Ok(p) => {
+                    let runs = self.runs.clone();
+                    tokio::spawn(async move { node.answer_node(ask, native(&runs.capture(p).await)) });
                 }
-                problems
-            }
-            _ => Err(format!("Unknown method {method}")),
+                Err(e) => node.answer_node(ask, Err(e)),
+            },
+            _ => node.answer_node(ask, Err(format!("Unknown method {method}"))),
         }
+    }
+
+    fn feed(&mut self, f: &Feed) -> Answer {
+        let parser = self.parsers.entry(f.id).or_insert_with(|| Parser::new(&f.cwd, f.source.clone()));
+        for line in &f.lines {
+            parser.line(line);
+        }
+        let problems = native(&f.want.then(|| parser.problems()));
+        if f.end {
+            self.parsers.remove(&f.id);
+        }
+        problems
     }
 }
 
-async fn read_answers(mut lines: Lines<BufReader<ChildStdout>>, sender: Sender, windows: Arc<Windows>) {
-    let mut asked = Asked::default();
+fn args<T: DeserializeOwned>(method: &str, params: &str) -> Result<T, String> {
+    serde_json::from_str(params).map_err(|e| format!("{method}: {e}"))
+}
+
+/// An answer for Node, not for a window: it compares paths with its own, so
+/// on Windows they keep their backslashes until Node passes them on
+fn native<T: Serialize>(value: &T) -> Answer {
+    to_raw_value(value).map_err(|e| e.to_string())
+}
+
+async fn read_answers(mut lines: Lines<BufReader<ChildStdout>>, sender: Sender, windows: Arc<Windows>, runs: Arc<Runs>) {
+    let mut asked = Asked { node: sender.clone(), windows: windows.clone(), runs, parsers: HashMap::new() };
     while let Ok(Some(line)) = lines.next_line().await {
         let Ok(msg) = serde_json::from_str::<FromNode>(&line) else {
             eprintln!("from Node, not a message: {line}");
             continue;
         };
         if let Some(ask) = msg.ask {
-            // here and now: a program's lines have to be read in order
-            sender.answer_node(ask, asked.call(&msg.m, msg.p.map_or("{}", RawValue::get)));
+            asked.call(ask, &msg.m, msg.p.map_or("{}", RawValue::get));
             continue;
         }
         let Some(id) = msg.id else {

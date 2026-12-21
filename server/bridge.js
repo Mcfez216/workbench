@@ -19,17 +19,21 @@ const receive = attachPipe((line) => out.write(line + '\n'));
 
 // The other way round: this half asks Rust to do something that has moved.
 //   {"ask": 3, "m": "parse.feed", "p": {...}}  ->  {"answer": 3, "r": ...} or {"answer": 3, "e": "..."}
+// and before the answer, perhaps some {"answer": 3, "part": ...}
 const asked = new Map();
 let nextAsk = 1;
-require('./problems').useRust((m, p) => new Promise((resolve, reject) => {
+const askRust = (m, p, onPart) => new Promise((resolve, reject) => {
   const ask = nextAsk++;
-  asked.set(ask, { resolve, reject });
+  asked.set(ask, { resolve, reject, onPart });
   out.write(JSON.stringify({ ask, m, p }) + '\n');
-}));
+});
+require('./problems').useRust(askRust);
+require('./run').useRust(askRust);
 function incoming(line) {
   if (!line.startsWith('{"answer":')) return receive(line);
   const msg = JSON.parse(line);
   const a = asked.get(msg.answer);
+  if ('part' in msg) return a.onPart(msg.part);
   asked.delete(msg.answer);
   if ('e' in msg) a.reject(new Error(msg.e)); else a.resolve(msg.r);
 }

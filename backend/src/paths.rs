@@ -53,6 +53,15 @@ pub fn text(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
+/// How a failure to start a program is worded (Node's way)
+pub fn not_started(cmd: &str, e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => format!("spawn {cmd} ENOENT"),
+        std::io::ErrorKind::PermissionDenied => format!("spawn {cmd} EACCES"),
+        _ => format!("spawn {cmd}: {e}"),
+    }
+}
+
 /// The last part of a path, for messages
 pub fn name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()

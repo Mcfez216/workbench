@@ -9,10 +9,10 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
 const config = require('./config');
 const platform = require('./platform');
 const { same } = require('./cp');
+const { capture } = require('./run');
 const DATA = require('./track-data');
 
 let api;
@@ -99,20 +99,10 @@ function open({ id, lang }) {
 }
 
 // ------------------------------------------------------------------ building
-function run(cmd, args, { cwd, input, env, timeoutMs = 10000 } = {}) {
-  return new Promise((resolve) => {
-    let out = Buffer.alloc(0), err = Buffer.alloc(0), killed = false, child;
-    try { child = spawn(cmd, args, { cwd, env: { ...process.env, ...(env || {}) } }); }
-    catch (e) { resolve({ code: 127, out: '', err: e.message }); return; }
-    const cap = (a, b) => (a.length < 8 * 1024 * 1024 ? Buffer.concat([a, b]) : a);
-    child.stdout.on('data', (b) => { out = cap(out, b); });
-    child.stderr.on('data', (b) => { err = cap(err, b); });
-    const timer = setTimeout(() => { killed = true; child.kill('SIGKILL'); }, timeoutMs);
-    child.on('error', (e) => { clearTimeout(timer); resolve({ code: 127, out: '', err: e.message }); });
-    child.on('close', (code, signal) => { clearTimeout(timer); resolve({ code: killed ? 'timeout' : code === null ? signal : code, out: out.toString('utf8'), err: err.toString('utf8') }); });
-    child.stdin.on('error', () => {});
-    child.stdin.end(input || '');
-  });
+async function run(cmd, args, { cwd, input, env, timeoutMs = 10000 } = {}) {
+  const r = await capture({ cmd, args, cwd, input, env, timeoutMs });
+  if (r.error) return { code: 127, out: '', err: r.error };
+  return { code: r.timedOut ? 'timeout' : r.signal || r.code, out: r.out, err: r.err };
 }
 
 const SAN = () => platform.sanitizerFlags(['-g', '-O0', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-omit-frame-pointer'], { cc: config.get().build.compiler });

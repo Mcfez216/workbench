@@ -98,6 +98,19 @@ async function test(name, fn) {
     assert.deepStrictEqual(ends, ends.map(() => 0));
   });
 
+  if (process.platform !== 'win32') await test('time limits: a program that starts another one is stopped with it, and the app goes on', async () => {
+    const f = path.join(HOME, 'forks.c');
+    fs.writeFileSync(f, '#include <unistd.h>\nint main(void) { fork(); for (;;) sleep(1); }\n');
+    const started = Date.now();
+    const r = await call('cp.judge', { file: f, cases: [{ input: '', expected: '' }], timeLimitMs: 300 });
+    assert.strictEqual(r.results[0].verdict, 'TLE');
+    assert.ok(Date.now() - started < 8000, 'didn\'t wait for the child');
+    await sleep(100);
+    const left = require('child_process').spawnSync('pgrep', ['-f', path.join(HOME, '.local', 'share', 'cpp-path-workbench', 'cp-bin', 'forks')], { encoding: 'utf8' }).stdout;
+    assert.strictEqual(left, '', 'nothing left running');
+    assert.strictEqual(await call('build.cancel', { runId: 'nothing' }), false);
+  });
+
   await test('parse: g++ and clang template errors point at your line; ld, CMake, Catch2, UBSan, Watcom too', async () => {
     const { OutputParser, catchSummary, ctestLine } = require('../server/parse');
     const run = (text, cwd = '/w') => { const p = new OutputParser(cwd); for (const l of text.split('\n')) p.line(l); return p.problems; };

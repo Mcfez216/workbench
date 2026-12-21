@@ -7,12 +7,12 @@
 // The sample cases for a file are kept in the app's data folder, not
 // next to your code.
 
-const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const { execStream, toolchain } = require('./build');
+const { capture } = require('./run');
 
 const MAX_OUT = 4 * 1024 * 1024;
 
@@ -47,21 +47,7 @@ function same(out, expected) {
 }
 
 function runCase(exe, input, timeLimitMs) {
-  return new Promise((resolve) => {
-    const started = process.hrtime.bigint();
-    const child = spawn(exe, [], { cwd: path.dirname(exe), env: { ...process.env, ASAN_OPTIONS: 'detect_leaks=0' } });
-    let out = '', err = '', killed = false, size = 0;
-    const timer = setTimeout(() => { killed = true; child.kill('SIGKILL'); }, timeLimitMs);
-    child.stdout.on('data', (b) => { size += b.length; if (size <= MAX_OUT) out += b; else if (!killed) { killed = 'output'; child.kill('SIGKILL'); } });
-    child.stderr.on('data', (b) => { if (err.length < 64 * 1024) err += b; });
-    child.stdin.on('error', () => {});
-    child.stdin.end(input);
-    child.on('error', (e) => { clearTimeout(timer); resolve({ code: 127, signal: null, out, err: e.message, ms: 0, killed }); });
-    child.on('close', (code, signal) => {
-      clearTimeout(timer);
-      resolve({ code, signal, out, err, ms: Number(process.hrtime.bigint() - started) / 1e6, killed });
-    });
-  });
+  return capture({ cmd: exe, cwd: path.dirname(exe), env: { ASAN_OPTIONS: 'detect_leaks=0' }, input, timeoutMs: timeLimitMs, maxOut: MAX_OUT, maxErr: 64 * 1024, stopWhenFull: true });
 }
 
 async function judge({ file, cases, timeLimitMs }) {
@@ -92,12 +78,12 @@ async function judge({ file, cases, timeLimitMs }) {
   for (const k of list) {
     const r = await runCase(exe, k.input, tl);
     let verdict;
-    if (r.killed === true) verdict = 'TLE';
-    else if (r.killed === 'output') verdict = 'OLE';
+    if (r.timedOut) verdict = 'TLE';
+    else if (r.tooMuch) verdict = 'OLE';
     else if (r.code !== 0) verdict = 'RE';
     else if (!String(k.expected || '').trim()) verdict = 'RAN';
     else verdict = same(r.out, k.expected) ? 'AC' : 'WA';
-    results.push({ verdict, ms: Math.round(r.ms), output: r.out.slice(0, 64 * 1024), stderr: r.err.slice(0, 8 * 1024), code: r.code, signal: r.signal });
+    results.push({ verdict, ms: Math.round(r.ms), output: r.out.slice(0, 64 * 1024), stderr: (r.error || r.err).slice(0, 8 * 1024), code: r.code, signal: r.signal });
   }
   return { compiled: true, problems: c.problems, results, timeLimitMs: tl, note: m && m.note ? m.note : undefined };
 }

@@ -8,7 +8,7 @@
 //! which half answered.
 //!
 //! Reading order: `rpc` (messages in and out), `state` (the smallest group of
-//! methods), `files`, `http`, `node`, `parse`.
+//! methods), `files`, `http`, `node`, `parse`, `run`.
 
 mod files;
 mod http;
@@ -16,6 +16,7 @@ mod node;
 mod parse;
 mod paths;
 mod rpc;
+mod run;
 mod state;
 
 use std::path::PathBuf;
@@ -93,9 +94,10 @@ async fn run() -> Result<(), String> {
     let url = format!("{origin}/?t={token}");
 
     let windows = Arc::new(rpc::Windows::default());
-    let mut node = node::Node::start(&o.node, &o.root, windows.clone()).await?;
+    let runs = Arc::new(run::Runs::default());
+    let mut node = node::Node::start(&o.node, &o.root, windows.clone(), runs.clone()).await?;
     let state = Arc::new(state::State::open(paths::data_dir().join("state.json")));
-    let app = Arc::new(rpc::App { windows, node: node.sender(), state: state.clone() });
+    let app = Arc::new(rpc::App { windows, node: node.sender(), state: state.clone(), runs: runs.clone() });
 
     let server = http::router(app.clone(), o.root.join("web"), origin.clone(), token.clone());
     tokio::spawn(async move { axum::serve(listener, server).await });
@@ -116,6 +118,7 @@ async fn run() -> Result<(), String> {
         why = app.windows.all_closed() => println!("{why}"),
     }
     state.save_now();
+    runs.stop_all().await;
     node.stop().await;
     Ok(())
 }
