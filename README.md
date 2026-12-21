@@ -441,6 +441,9 @@ server/              the backend (Node), bound to 127.0.0.1
   lsp.js             one clangd per project, messages passed through untouched
   secrets.js         secret-tool (GNOME keyring)
   distro.js          Ubuntu or Fedora, WSL or not: install hints, the Windows-side vault search
+  launch.js          picks the backend: this one, or the Rust one
+  bridge.js          the Node half when the Rust backend is in front
+backend/             the Rust backend (see below)
 windows/             Install.ps1 (WSL, Ubuntu, the app, shortcuts) and Launch.vbs (no console window);
                      "Install on Windows.cmd" runs Install.ps1. scripts/wsl-setup.sh and
                      scripts/wsl-launch.sh are their Linux halves
@@ -465,10 +468,35 @@ must also come from the app's own origin. The window has no Node access,
 runs under a strict content security policy, and notes are rendered with
 raw HTML switched off. Passwords only ever go to the GNOME keyring.
 
+### The Rust backend
+
+The backend is moving from Node to Rust, one group of methods at a time. It's
+off unless you ask for it:
+
+```bash
+npm run rust start    # build it, then the app with it (web: in a browser instead)
+```
+
+`backend/` is one small program. It has the port, the token, the page and the
+WebSocket, and answers the methods that have moved. Any other method goes to
+the Node half, a child process it talks to over a pipe, so the app always does
+everything. `MHDE_BACKEND=rust npm start` picks it without rebuilding. You need
+[Rust](https://rustup.rs) 1.88 or newer.
+
+| Moved | Still Node |
+|---|---|
+| the server itself, `files.*`, `state.*` | settings, builds and problems, terminals, debugger, exercises, git, guides, clangd, mail, IRC, everything else |
+
+To move a group: write it in `backend/src/`, send its methods there in
+`rpc.rs`, and add questions for it to `test/parity.js`, which asks both
+backends the same things and compares the answers. Data that several Node
+modules keep in memory (settings, above all) has to wait until they've moved.
+
 ## Tests
 
 ```bash
 npm test         # backend + the window in Chromium, against a throwaway CMake project
+npm run rust test  # cargo test, the Rust and Node answers compared, then npm test on Rust
 npm run smoke    # starts the real Electron app, opens the Music tab, checks its isolation
 ```
 

@@ -16,6 +16,7 @@
     "watch": "node scripts/build-web.js --watch",
     "test": "node test/run-all.js",
     "pretest": "node scripts/build-web.js",
+    "rust": "node scripts/rust.js",
     "smoke": "electron test/electron-smoke.js",
     "install-desktop": "sh scripts/install-desktop.sh",
     "setup-ubuntu": "bash scripts/setup-ubuntu.sh",

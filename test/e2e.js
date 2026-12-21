@@ -19,7 +19,8 @@ const PROJ = path.join(process.env.HOME, 'cpp-path');
 
 async function main() {
   const urlFile = path.join(os.tmpdir(), `cpw-url-${process.pid}`);
-  const srv = spawn(process.execPath, [path.join(root, 'server', 'index.js'), '--web'], { env: { ...process.env, CPW_URL_FILE: urlFile }, stdio: ['ignore', 'inherit', 'inherit'] });
+  const [cmd, args] = require('../server/launch').command();   // Node's backend, or Rust's (MHDE_BACKEND=rust)
+  const srv = spawn(cmd, args, { env: { ...process.env, CPW_URL_FILE: urlFile }, stdio: ['ignore', 'inherit', 'inherit'] });
   for (let i = 0; i < 100 && !fs.existsSync(urlFile); i++) await new Promise((r) => setTimeout(r, 100));
   const url = fs.readFileSync(urlFile, 'utf8');
   fs.rmSync(urlFile);

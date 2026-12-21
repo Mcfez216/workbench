@@ -233,7 +233,7 @@ if (-not $src) { Fail "WSL can't see $Source." }
 if ($src -like '/mnt/*') {
     # A copy, so builds run on the Linux disk. node_modules and builds are
     # made fresh in there; your settings and code are elsewhere and untouched.
-    $cmd = "set -e; mkdir -p ~/$LinuxDir; cd " + (BashQuote $src) + "; tar --exclude=./node_modules --exclude=./web/dist --exclude=./.git -cf - . | tar -xf - -C ~/$LinuxDir"
+    $cmd = "set -e; mkdir -p ~/$LinuxDir; cd " + (BashQuote $src) + "; tar --exclude=./node_modules --exclude=./web/dist --exclude=./backend/target --exclude=./.git -cf - . | tar -xf - -C ~/$LinuxDir"
     if ((InLinux $cmd) -ne 0) { Fail 'Copying the app into WSL failed.' }
     $appDir = (Wsl -d $Distro -e bash -c "cd ~/$LinuxDir && pwd") | Select-Object -Last 1
     Write-Host "Copied to $appDir"

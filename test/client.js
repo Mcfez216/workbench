@@ -2,9 +2,8 @@
 // Test helper: start the backend and talk to it the way the window does.
 const http = require('http');
 const WebSocket = require('ws');
-const { startServer } = require('../server/index');
 
-async function connect() {
+async function connect(startServer = require('../server/launch').startServer) {
   const srv = await startServer({ port: 0 });
   const cookie = await new Promise((resolve, reject) => {
     http.get(srv.url, (res) => { res.resume(); resolve((res.headers['set-cookie'] || [''])[0].split(';')[0]); }).on('error', reject);
