@@ -83,7 +83,10 @@ function crashTrace(app) {
   assert.match(program, /\\mhde\.exe$/, 'the shortcut opens the Rust window');
   assert.strictEqual(args, '');
 
-  const app = spawn(program, [], { cwd: dir, stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` } });
+  // the way in for the test: Windows' own policy for one program's web view
+  // (WebView2 takes no notice of its environment variable when run as administrator)
+  for (const hive of ['HKLM', 'HKCU']) execFileSync('reg', ['add', `${hive}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`, '/v', 'mhde.exe', '/t', 'REG_SZ', '/d', `--remote-debugging-port=${PORT}`, '/f']);
+  const app = spawn(program, [], { cwd: dir, stdio: 'ignore' });
   let ended = null;
   app.on('exit', (c) => { ended = c; });
 
