@@ -40,7 +40,7 @@ tell() {
 }
 
 { echo; echo "=== $(date '+%F %T') mode=$MODE dir=$DIR"; } >>"$LOG"
-# behind a company proxy: what the setup saved (Electron's fetch, git, npm)
+# behind a company proxy: what the setup saved (git, npm, cargo)
 PROXY_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/cpp-path-workbench/proxy.env"
 # shellcheck disable=SC1090
 [ -f "$PROXY_ENV" ] && . "$PROXY_ENV"
@@ -58,7 +58,7 @@ if [ ! -d "$DIR/node_modules" ]; then
 fi
 
 has_wslg() { [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || [ -e /mnt/wslg/.X11-unix/X0 ]; }
-ELECTRON="$DIR/node_modules/electron/dist/electron"
+WINDOW="$DIR/window/target/release/mhde"
 # The app is a desktop program: it opens in its own window. The browser is
 # only used when you ask for it (the "browser" mode), never as a surprise.
 [ "$MODE" = auto ] && MODE=window
@@ -70,13 +70,13 @@ window_problems() {
 Fix: in PowerShell run   wsl --update   then   wsl --shutdown   and start the app again.
 WSLg needs Windows 11, or Windows 10 22H2 (build 19045 or later) with the current WSL from the Microsoft Store."
 	fi
-	if [ ! -x "$ELECTRON" ]; then
-		echo "Electron (the program that draws the app's window) isn't installed, and downloading it didn't work.
-Fix: check the internet connection, then run 'Install on Windows' again, or in Ubuntu:   cd $DIR && node node_modules/electron/install.js"
+	if [ ! -x "$WINDOW" ]; then
+		echo "The app's window hasn't been built.
+Fix: run 'Install on Windows' again, or in Ubuntu:   cd $DIR && npm run rust build"
 	elif command -v ldd >/dev/null 2>&1; then
 		local missing
-		missing="$(ldd "$ELECTRON" 2>/dev/null | awk '/not found/ {print $1}' | tr '\n' ' ')"
-		[ -n "$missing" ] && echo "Electron is missing some Linux libraries: $missing
+		missing="$(ldd "$WINDOW" 2>/dev/null | awk '/not found/ {print $1}' | tr '\n' ' ')"
+		[ -n "$missing" ] && echo "The app's window is missing some Linux libraries: $missing
 Fix: in Ubuntu run   bash $DIR/scripts/setup-ubuntu.sh   (or run 'Install on Windows' again)."
 	fi
 }
@@ -85,12 +85,6 @@ Fix: in Ubuntu run   bash $DIR/scripts/setup-ubuntu.sh   (or run 'Install on Win
 if [ "$MODE" = window ] && [ -z "${DISPLAY:-}" ] && [ -e /mnt/wslg/.X11-unix/X0 ]; then export DISPLAY=:0; fi
 if [ "$MODE" = window ] && [ -z "${WAYLAND_DISPLAY:-}" ] && [ -e /mnt/wslg/runtime-dir/wayland-0 ]; then
 	export WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/mnt/wslg/runtime-dir}"
-fi
-# Electron fetches its program on first use: if setup didn't (an older
-# install), fetch it now rather than calling it missing
-if [ "$MODE" = window ] && [ $CHECK = 0 ] && [ ! -x "$ELECTRON" ] && [ -f "$DIR/node_modules/electron/install.js" ]; then
-	echo "fetching Electron..." >>"$LOG"
-	(cd "$DIR" && node node_modules/electron/install.js) >>"$LOG" 2>&1 || true
 fi
 problems=""
 [ "$MODE" = window ] && problems="$(window_problems)"
@@ -121,8 +115,7 @@ if [ "$MODE" = window ]; then
 		said="$(tail -n +"$((mark + 1))" "$LOG" | grep -vE '^\s*$|^>|^npm (ERR|error|notice)|^\s+at |^\s+web/dist/|Done in [0-9]' | tail -n 12)"
 		hint=""
 		case "$said" in
-			*"SUID sandbox"*|*"sandbox"*"namespace"*) hint="Electron's sandbox can't start here. Fix: in Ubuntu run   bash $DIR/scripts/setup-ubuntu.sh" ;;
-			*"Missing X server"*|*"cannot open display"*|*"Failed to connect to Wayland"*) hint="WSLg isn't answering. Fix: in PowerShell run   wsl --shutdown   and start the app again (or wsl --update first)." ;;
+			*"Missing X server"*|*"cannot open display"*|*"Failed to connect to Wayland"*|*"Failed to initialize"*|*"Failed to open display"*) hint="WSLg isn't answering. Fix: in PowerShell run   wsl --shutdown   and start the app again (or wsl --update first)." ;;
 			*"error while loading shared libraries"*) hint="A Linux library is missing. Fix: in Ubuntu run   bash $DIR/scripts/setup-ubuntu.sh" ;;
 			*"too old"*|*"Node.js"*) hint="Node.js is too old. Fix: run 'Install on Windows' again." ;;
 		esac

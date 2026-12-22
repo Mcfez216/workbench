@@ -211,6 +211,17 @@ function crashTrace(app) {
     await until('what it started to stop', () => running().length === 0, 10000).catch(() => assert.deepStrictEqual(running(), []));
   });
 
+  await step('the Start menu\'s other entry opens it in an Edge window, and stops after it\'s closed', async () => {
+    stopAll();
+    const nodes = () => ps('Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "bridge.js|index.js|app-window.js|mhde-backend" -and $_.Name -ne "powershell.exe" } | ForEach-Object { $_.Name }').split(/\s+/).filter(Boolean);
+    ps('Invoke-Item (Get-ChildItem "$([Environment]::GetFolderPath("Programs"))" -Recurse -Filter "MHDE in an Edge window.lnk" | Select-Object -First 1).FullName');
+    const edge = () => ps('Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match "MHDE" } | ForEach-Object { $_.Id }');
+    await until('Edge\'s window', edge, 40000).catch((e) => { throw new Error(`${e.message}; windows: ${windows()}; running: ${nodes()}; ${read(path.join(os.homedir(), '.local', 'state', 'cpp-path-workbench', 'window.log')).slice(-1000)}`); });
+    await wait(4000);
+    ps(`Stop-Process -Force -Id ${edge().split(/\s+/)[0]}`);
+    await until('the backend to stop', () => nodes().length === 0, 60000);
+  });
+
   if (failed) note('notice', 'backend.log', read(path.join(data, 'backend.log')).slice(-3000) || '(empty)');
   stopAll();
   note(failed ? 'error' : 'notice', 'MHDE on Windows', `${pass.length} of ${pass.length + failed} steps passed\n${pass.join('\n')}`);

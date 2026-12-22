@@ -223,7 +223,7 @@ async function openSettings() {
         h('div', { class: 'full row' }, h('button', { class: 'btn', type: 'button', onclick: () => runCommand('mail.password') }, 'Set Gmail App Password...')),
         h('h2', {}, 'Music'),
         ...field('Start page', f.musicUrl, 'A music.youtube.com or www.youtube.com address'),
-        ...field('Where music plays', f.musicWhere, 'Under WSL, sound from inside the app goes through WSLg and can crackle; in its own window (Microsoft Edge with no tabs or address bar) it plays through Windows directly, and your media keys work. Elsewhere it always plays inside the app.'),
+        ...field('Where music plays', f.musicWhere, 'Only for WSL: sound from the app\'s own music window goes through WSLg and can crackle; in a Windows window (Microsoft Edge with no tabs or address bar) it plays through Windows directly, and your media keys work.'),
         h('h2', {}, 'Files'),
         h('div', { class: 'full muted' }, `Settings: ${info.configFile}`), h('div', { class: 'full muted' }, `Data (sandbox, judge cases, flashcard progress): ${info.dataDir}`),
         h('div', { class: 'full row', style: { marginTop: '1em' } }, h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Save settings'),

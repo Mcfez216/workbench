@@ -6,9 +6,6 @@
 // stdin and stdout: one JSON message per line, the same messages as on the
 // WebSocket. There is no second port, so nothing else can connect to it.
 
-// Electron runs as Node for this process; the programs it starts shouldn't be
-delete process.env.ELECTRON_RUN_AS_NODE;
-
 // stdout belongs to the messages: anything a module logs goes to stderr
 const out = process.stdout;
 console.log = console.info = console.debug = console.error;

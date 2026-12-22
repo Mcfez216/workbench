@@ -4,10 +4,8 @@
   "description": "One window for learning and writing C and C++: editor with clangd, CMake, CTest, gdb, Valgrind, sanitizers, clang-tidy and cppcheck, C and C++ sandboxes with an assembly view, a competitive-programming judge, terminal, git, several notes vaults, IRC, mail and music.",
   "private": true,
   "license": "GPL-2.0-only",
-  "main": "main.js",
   "scripts": {
     "preinstall": "node scripts/check-node.js",
-    "postinstall": "node scripts/get-electron.js",
     "start": "node scripts/start.js",
     "prestart": "node scripts/check-node.js && node scripts/build-web.js",
     "web": "node server/index.js --web",
@@ -17,7 +15,6 @@
     "test": "node test/run-all.js",
     "pretest": "node scripts/build-web.js",
     "rust": "node scripts/rust.js",
-    "smoke": "electron test/electron-smoke.js",
     "install-desktop": "sh scripts/install-desktop.sh",
     "setup-ubuntu": "bash scripts/setup-ubuntu.sh",
     "setup-openbsd": "sh scripts/setup-openbsd.sh"
@@ -47,7 +44,6 @@
     "@replit/codemirror-vim": "6.4.0",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "electron": "44.8.0",
     "esbuild": "0.28.2",
     "hoodiecrow-imap": "3.3.1",
     "markdown-it": "15.0.3",
@@ -56,7 +52,6 @@
   "engines": {
     "node": ">=22.12"
   },
-  "desktopName": "cpp-path-workbench.desktop",
   "optionalDependencies": {
     "@lydell/node-pty": "1.2.0-beta.18"
   }

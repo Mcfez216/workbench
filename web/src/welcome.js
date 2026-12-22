@@ -30,7 +30,7 @@ const STEPS = [
   { id: 'revise', title: 'Revise', body: 'Flashcards from the vault: every check-yourself question, every "Why this matters", and the cheat-sheet tables. Space shows the answer, 1/2/3 grades it; the ones you miss come back first.', actions: [['Revise', 'revise.open']] },
   { id: 'irc', title: 'Say hello on IRC', body: 'Settings → IRC: your nick, and a SASL login once you\'ve registered it with NickServ (the password goes in the keyring). #c++-basic on Libera.Chat is the channel for learners. Lurk first; paste code with a paste site, not into the channel.', actions: [['IRC', 'irc.open']] },
   { id: 'dos', title: 'Optional: the DOS retro track', body: 'Note 0.4. With Open Watcom and DOSBox-X installed, open dos/hello.cpp and use Tools → DOS retro track → compile and run: C++ the way it looked on a 1991 PC.', actions: [['Note 0.4', 'guides.open', '0.4 DOSBox-X and Open Watcom - The DOS Retro Track']] },
-  { id: 'music', title: 'Music while you work', body: 'Tools → Music opens YouTube Music\'s own player in a tab. It keeps playing when you switch tabs; your keyboard\'s media keys work.', actions: [['Music', 'music.open']] },
+  { id: 'music', title: 'Music while you work', body: 'Tools → Music opens YouTube Music\'s own player in its own window. It keeps playing while you work; your keyboard\'s media keys work.', actions: [['Music', 'music.open']] },
 ];
 
 async function openWelcome() {

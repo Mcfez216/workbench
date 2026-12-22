@@ -1,5 +1,5 @@
 // Small DOM toolkit: element builder, dialog boxes, menus, toasts.
-// Electron doesn't allow alert()/prompt(), and they'd look wrong anyway, so
+// alert() and prompt() stop the whole page and look wrong, so
 // every question the app asks is one of these in-page dialog boxes.
 
 export function h(tag, attrs = {}, ...kids) {

@@ -216,7 +216,7 @@ function startServer({ port = 0, host = '127.0.0.1' } = {}) {
 
 module.exports = { startServer, attachPipe, register, broadcast };
 
-// `npm run web`: no Electron, open the printed URL in a browser instead.
+// `npm run web`: no window, open the printed URL in a browser instead.
 if (require.main === module) {
   const portArg = process.argv.indexOf('--port');
   startServer({ port: portArg > 0 ? Number(process.argv[portArg + 1]) : 0 }).then((s) => {

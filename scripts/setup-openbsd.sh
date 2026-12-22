@@ -15,7 +15,7 @@
 #     trap mode (undefined behaviour stops the program with "Illegal
 #     instruction") plus OpenBSD's own strict malloc (MALLOC_OPTIONS=S),
 #     which catches double frees, many use-after-frees and overflows
-#   - no Electron: the window is Chromium in app mode (no tabs, no address bar)
+#   - the window is Chromium in app mode (no tabs, no address bar)
 #   - no libFuzzer; Valgrind is amd64 only
 set -eu
 

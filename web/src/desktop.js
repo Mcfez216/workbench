@@ -1,5 +1,5 @@
-// The app's own window (window/, in Rust). In a browser or in Electron there's
-// no window.mhdeWindow, and none of this does anything.
+// The app's own window (window/, in Rust). In a browser there's no
+// window.mhdeWindow, and none of this does anything.
 
 import { h, dialog, toast } from './ui.js';
 import { call } from './rpc.js';

@@ -1,4 +1,4 @@
-// Runs before `npm install` and `npm start`: Electron and the mail libraries
+// Runs before `npm install` and `npm start`: the app and the mail libraries
 // need Node.js 22.12 or newer, and Ubuntu's own nodejs package is older
 // (18 on 24.04, 12 on 22.04). Written in old-style JavaScript on purpose, so
 // it can still explain itself on an old Node.

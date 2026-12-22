@@ -77,7 +77,6 @@ def main():
             os.chdir(os.path.expanduser("~"))
         os.environ["TERM"] = "xterm-256color"
         os.environ["COLORTERM"] = "truecolor"
-        os.environ.pop("ELECTRON_RUN_AS_NODE", None)
         try:
             os.execvp(argv[0], argv)
         except OSError as e:

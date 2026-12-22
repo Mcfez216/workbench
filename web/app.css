@@ -139,8 +139,6 @@ html[data-retro="no"] .tab.active { box-shadow: inset 0 -2px 0 var(--tab-border)
 .tab.active:not(.focused) { opacity: 0.8; }
 .tab-page { position: absolute; inset: 0; display: none; overflow: hidden; }
 .tab-page.active { display: flex; flex-direction: column; }
-/* Music keeps playing while you look at something else */
-.tab-page[data-kind="music"]:not(.active) { display: flex; left: -30000px; width: 800px; }
 .desk-empty { position: absolute; inset: 0; display: grid; place-items: center; background: var(--desk); }
 html[data-theme="turbo"] .desk-empty {
   background-color: var(--desk);
@@ -607,11 +605,7 @@ html[data-retro="yes"] .card-front { font-size: 1em; color: var(--dialog-title);
 .card-grade { display: flex; gap: 2ch; flex-wrap: wrap; justify-content: center; }
 .card.done { text-align: center; }
 
-/* ------------------------------------------------------------------ music */
-.music { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.music-host { flex: 1; min-height: 0; display: flex; background: #000; }
-.music-host webview { flex: 1; border: 0; }
-.music-off { margin: auto; max-width: 60ch; }
+
 
 /* ------------------------------------------------------------------ C++ additions */
 .o-ok { color: var(--ok); }

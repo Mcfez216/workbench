@@ -67,7 +67,7 @@ everything when you update. MHDE and the Kernel Path Workbench install side by s
 | **Revise** | Ctrl+Shift+V. Flashcards from every vault (or one) in three decks: every check-yourself question, every "Why this matters", and the cheat-sheet tables (which container, what an ASan error means), with a Leitner schedule. |
 | **IRC** | Tools → IRC (Ctrl+Shift+L). Libera.Chat, `#c++-basic` to start. Logs in with SASL (the password lives in the GNOME keyring) or a CertFP certificate. |
 | **Mail** | Tools → Mail (Ctrl+Shift+M). The NeoMutt-style Gmail reader from the Kernel Path Workbench. |
-| **Music** | Tools → Music. YouTube Music's own player in a tab. |
+| **Music** | Tools → Music. YouTube Music's own player in its own window. |
 
 Five looks, from **Options → Theme** or Ctrl+Shift+Y: **Blue installer**,
 **Turbo C++**, **Norton Commander**, **Amber CRT** and **Modern**. The retro
@@ -191,7 +191,7 @@ command. It asks before each big step:
 The shortcut starts it in its own window, with no console window, through
 WSLg (Windows 11, or Windows 10 22H2 with the current WSL from the Microsoft
 Store). It never opens your browser by surprise: if the window can't open, a
-message says why (WSLg not running, Electron missing a library...) and what to
+message says why (WSLg not running, a missing library...) and what to
 run to fix it. If you'd rather have it in your browser, install with
 `-Mode browser`. To update, download the new version and run the
 installer again (your settings, code and vaults are untouched). *Uninstall
@@ -208,16 +208,16 @@ older, so the setup script can add NodeSource's.
 
 ```bash
 cd ~/CPP/cpp-path-workbench           # wherever you unzipped it
-bash scripts/setup-ubuntu.sh --with-node   # read it first: apt packages + Node.js 22
-npm install                           # downloads Electron (about 100 MB)
-npm start
+bash scripts/setup-ubuntu.sh --with-node --with-rust   # read it first: apt packages, Node.js 22, Rust
+npm install
+npm start                             # compiles the window the first time: a few minutes
 npm run install-desktop               # optional: a launcher
 ```
 
 **Fedora:**
 
 ```bash
-sudo dnf install nodejs npm python3 gcc-c++ clang clang-tools-extra cmake gdb cppcheck git ripgrep libsecret man-pages
+sudo dnf install nodejs npm python3 gcc-c++ clang clang-tools-extra cmake gdb cppcheck git ripgrep libsecret man-pages cargo webkit2gtk4.1-devel
 cd ~/src/cpp-path-workbench && npm install && npm start
 npm run install-desktop
 ```
@@ -248,7 +248,7 @@ wherever `$WATCOM` points, even if your shell setup hasn't been loaded.
 
 No window? `npm run web` starts the same app and prints an address to open
 in a browser (in WSL, your Windows browser works). Everything works there
-except the Music tab and the few keys a browser keeps for itself (Ctrl+W,
+except the music window and the few keys a browser keeps for itself (Ctrl+W,
 Ctrl+N, Ctrl+T, Ctrl+Shift+W).
 
 ### Behind a company proxy
@@ -256,7 +256,7 @@ Ctrl+N, Ctrl+T, Ctrl+Shift+W).
 Both Windows installers find the proxy the way your browser does (Windows'
 proxy settings, including a setup script, then WinHTTP's); `-Proxy
 http://host:port` picks one, `-NoProxy` none. With WSL, the setup points apt,
-curl, npm, git and Electron's download at it (`scripts/wsl-proxy.sh`; a proxy
+curl, npm, git and cargo at it (`scripts/wsl-proxy.sh`; a proxy
 on Windows' localhost is reached through the Windows host). If the proxy
 inspects HTTPS, so that Ubuntu sees "certificate verify failed", the root
 certificates Windows trusts are added to Ubuntu's (only then). Everything is
@@ -308,9 +308,9 @@ by hand and where to put it. *Uninstall McFez's HomeBrew Development Environment
 
 **The window.** The app's own window is `mhde.exe`, in Rust: ready-made in
 the download, or compiled by the installer (a few minutes the first time). It uses WebView2, the Edge engine Windows
-already has, instead of Electron's own copy of Chromium. If something is wrong
-with it, *MHDE with the old window (Electron)* is next to it in the Start menu.
-With `-NoRust`, or if it doesn't compile, the shortcut opens Electron's.
+already has. If something is wrong with it, *MHDE in an Edge window*, next to it
+in the Start menu, opens the same app in a browser window without tabs. With
+`-NoRust`, or if it doesn't compile, the main shortcut opens that one.
 
 What's different from Linux and WSL:
 
@@ -331,8 +331,8 @@ What's different from Linux and WSL:
 ### WSL notes
 
 - The window needs **WSLg**, which comes with Windows 11's WSL (and
-  Windows 10's, once updated): `wsl --update` in PowerShell if it's missing. The app draws without the GPU there, which avoids blank
-  windows on some graphics drivers; `WORKBENCH_GPU=1 npm start` turns it on. Under WSL the app also turns off animated scrolling and draws through X11, which stops the stuttering wheel scroll; `WORKBENCH_SMOOTH=1` and `WORKBENCH_OZONE=wayland` (or `auto`) undo that. PageUp/PageDown, Space and the arrow keys scroll a guide as soon as you open it.
+  Windows 10's, once updated): `wsl --update` in PowerShell if it's missing. The app draws through X11 there and without DMA-BUF, which avoids blank windows
+  on some graphics drivers. PageUp/PageDown, Space and the arrow keys scroll a guide as soon as you open it.
 - Keep your code (`~/cpp-path`) in the Linux home, not under `/mnt/c`:
   builds, git and file watching are many times faster. The vault can stay
   on the Windows side; the app only reads it.
@@ -359,8 +359,7 @@ desktop's menu. Read it first; `--dry-run` shows what it would do. Then
 
 What's different from Linux:
 
-- **The window is Chromium in app mode**, not Electron (which doesn't exist
-  for OpenBSD): a plain window with no tabs, no address bar and its own
+- **The window is Chromium in app mode**, not the Rust one: a plain window with no tabs, no address bar and its own
   profile (in `~/.config/chromium/cpp-path-workbench`, a folder Chromium's
   unveil allows). Without Chromium, Firefox opens it. The backend stops by
   itself about 20 seconds after you close the window. `CPW_BROWSER` picks a
@@ -439,7 +438,6 @@ One Escape leaves insert mode even with the completion list open.
 
 ```
 window/              the window in Rust (see below)
-main.js              the Electron window it replaces: the window, the music view's sandbox, links to your browser
 server/              the backend (Node), bound to 127.0.0.1
   index.js           HTTP + WebSocket, token and origin checks, content security policy
   cmake.js           CMake (File API for the targets), CTest, the projects, run, gdb, Valgrind
@@ -527,18 +525,18 @@ modules keep in memory (settings, above all) has to wait until they've moved.
 
 `window/` is a small program (`mhde`, under 3 MB) that starts the Rust backend and
 shows its page in the web view the system already has: WebView2 on Windows,
-WebKitGTK on Linux. It replaces `main.js` and Electron's 100 MB. You need Rust
-1.92 or newer, and on Linux `sudo apt install libwebkit2gtk-4.1-dev pkg-config`.
+WebKitGTK on Linux. (It replaced Electron, which brought its own 280 MB copy of
+Chromium.) You need Rust 1.92 or newer, and on Linux
+`sudo apt install libwebkit2gtk-4.1-dev pkg-config`.
 
-Once `npm run rust build` has built it, `npm start` opens it too.
-`MHDE_WINDOW=electron npm start` goes back to Electron, which is still
-downloaded for now.
+`npm start` compiles it the first time and opens it. Without Rust or WebKitGTK,
+or with `CPW_APP_WINDOW=1`, it opens the app in a browser window without tabs
+(`scripts/app-window.js`), as on OpenBSD.
 
-It does what `main.js` did: one window at a time, links open in your browser,
-F11 is full screen, and closing it with unsaved files asks first (here you can
-also save them all and quit). The one difference is Music, which opens in a
-window of its own rather than a tab. That window has its own cookies, can't
-talk to the app, and only shows YouTube and Google's sign-in.
+There's one window at a time, links open in your browser, F11 is full screen,
+and closing it with unsaved files asks first (you can also save them all and
+quit). Music opens in a window of its own, which has its own cookies, can't talk
+to the app, and only shows YouTube and Google's sign-in.
 `web/src/desktop.js` is the page's side of it.
 
 ## Tests
@@ -547,7 +545,6 @@ talk to the app, and only shows YouTube and Google's sign-in.
 npm test         # backend + the window in Chromium, against a throwaway CMake project
 npm run rust test  # cargo test, the Rust and Node answers compared, then npm test on Rust
                  # and the Rust window, used with a real keyboard (xvfb, openbox, xdotool)
-npm run smoke    # starts the real Electron app, opens the Music tab, checks its isolation
 ```
 
 Every push also runs on a real Windows machine at GitHub

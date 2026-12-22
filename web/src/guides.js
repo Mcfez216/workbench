@@ -198,7 +198,7 @@ async function onPageClick(t, e) {
       toast(`In the ${lang === 'c' ? 'C' : lang === 'rust' ? 'Rust' : 'C++'} sandbox. Ctrl+F9 to run it.`, 'ok');
     }
   } else if (a.classList.contains('external')) {
-    // Electron opens these in your browser; in a browser tab, a new tab
+    // the app's window opens these in your browser; in a browser, a new tab
   }
 }
 

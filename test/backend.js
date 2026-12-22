@@ -1299,9 +1299,9 @@ async function test(name, fn) {
       assert.deepStrictEqual([m[4], m[5]], [m[1], m[2]], 'the checksum is looked up for the same release that is downloaded');
     }
     assert.match(ps, /Get-FileHash -Algorithm SHA256[\s\S]*isn't the file its project published/);
-    // the Rust window is what the shortcuts open when it built, with Electron's to fall back on; an update keeps what was compiled
-    assert.match(ps, /scripts\\rust\.js build[\s\S]*\$program = \$RustWindow[\s\S]*MakeLink \(Join-Path \$StartMenu "\$AppName\.lnk"\) \$program \$programArg/);
-    assert.match(ps, /MakeLink \$fallback \$electron \$appArg/);
+    // the Rust window is what the shortcuts open when it built, with an Edge window to fall back on; an update keeps what was compiled
+    assert.match(ps, /scripts\\rust\.js build[\s\S]*if \(\$HaveWindow\) \{ MakeLink \$path \$RustWindow ''[\s\S]*MakeAppLink \(Join-Path \$StartMenu "\$AppName\.lnk"\)/);
+    assert.match(ps, /MakeLink \(Join-Path \$StartMenu 'MHDE in an Edge window\.lnk'\) \$node \$edgeArg/);
     assert.match(ps, /\/MIR \/XD [^\n]*\(Join-Path \$App 'window\\target'\)/);
     for (const f of ['llvm-mingw\\bin\\x86_64-w64-mingw32-gcc.exe', 'llvm-mingw\\bin\\x86_64-w64-mingw32-dlltool.exe', 'llvm-mingw\\bin\\dlltool.exe']) assert.ok(ps.includes(`'${f}'`), `Rust doesn't pick up ${f}`);
     // Rust: rustup-init from rust-lang.org over https, checked against its .sha256, and optional
@@ -1361,10 +1361,10 @@ printf 200`);
     const envFile = path.join(home, '.config/cpp-path-workbench/proxy.env');
     const saved = fs.readFileSync(envFile, 'utf8');
     assert.match(saved, /export https_proxy='http:\/\/172\.28\.0\.1:3128'/);
-    assert.match(saved, /export ELECTRON_GET_USE_PROXY=1/);
+    assert.doesNotMatch(saved, /ELECTRON/);
     assert.match(saved, /export NODE_EXTRA_CA_CERTS='\/etc\/ssl\/certs\/ca-certificates\.crt'/);
     assert.strictEqual((fs.statSync(envFile).mode & 0o777).toString(8), '600', 'it can hold a proxy password');
-    assert.match(spawnSync('bash', ['-c', `. ${JSON.stringify(envFile)}; echo $GLOBAL_AGENT_HTTPS_PROXY`], { encoding: 'utf8' }).stdout, /^http:\/\/172\.28\.0\.1:3128$/m);
+    assert.match(spawnSync('bash', ['-c', `. ${JSON.stringify(envFile)}; echo $HTTPS_PROXY`], { encoding: 'utf8' }).stdout, /^http:\/\/172\.28\.0\.1:3128$/m);
     run({ CPW_PROXY: 'http://proxy.corp:8080' });
     assert.strictEqual(fs.readFileSync(path.join(home, '.profile'), 'utf8').split('proxy.env').length - 1, 2, '~/.profile reads it, added once');
     // mirrored networking: localhost stays localhost
@@ -1385,12 +1385,12 @@ printf 200`);
     const env = { ...process.env, HOME };
     delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
     const check = (...a) => execFileSync('bash', [script, ...a, '--check'], { env, encoding: 'utf8' }).trim();
-    const electron = fs.existsSync(path.join(__dirname, '..', 'node_modules', 'electron', 'dist', 'electron'));
+    const built = fs.existsSync(path.join(__dirname, '..', 'window', 'target', 'release', 'mhde'));
     // always the window; the browser only when asked for. What blocks the window is said, with the fix
     const r0 = spawnSync('bash', [script, '--check'], { env, encoding: 'utf8' });
     assert.strictEqual(r0.stdout.split('\n')[0], 'window', 'never the browser by surprise');
     if (!fs.existsSync('/mnt/wslg')) { assert.strictEqual(r0.status, 1); assert.match(r0.stdout, /WSLg isn't running[\s\S]*wsl --update/); }
-    if (!electron) assert.match(r0.stdout, /Electron .* isn't installed[\s\S]*electron\/install\.js/);
+    if (!built) assert.match(r0.stdout, /window hasn't been built[\s\S]*npm run rust build/);
     assert.strictEqual(check('browser'), 'browser');
     // a copy without its packages says to run the installer again
     const app = fs.mkdtempSync(path.join(HOME, 'app-'));

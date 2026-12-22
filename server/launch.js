@@ -30,7 +30,6 @@ function startRust({ port = 0 } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(binary(), ['--root', ROOT, '--node', process.execPath, '--port', String(port), '--child'], {
       stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true,
-      env: process.versions.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env,
     });
     let gone = false;
     const exited = new Promise((r) => child.on('close', (code) => { gone = true; r(code); }));

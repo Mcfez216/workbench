@@ -29,8 +29,7 @@
 #                     rustfmt, rust-analyzer), the GNU toolchain, which
 #                     brings its own linker
 #   app               the app itself. Its window is built here with Rust and
-#                     drawn by WebView2 (Edge's engine, part of Windows);
-#                     Electron's window is there too, in case
+#                     drawn by WebView2 (Edge's engine, part of Windows)
 # In the ready-made download (MHDE-Windows.zip) the app comes built, as
 # app.zip next to the windows folder: nothing is compiled, and npm isn't used.
 # Each download is a pinned version, checked against the SHA-256 its project
@@ -396,7 +395,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($ReadyMade, $fresh)
 } catch { Fail "Unpacking the app failed: $($_.Exception.Message)`n    Download MHDE-Windows.zip again, and check there's 2 GB free." }
-foreach ($f in @('package.json', 'web\dist\app.js', 'window\target\release\mhde.exe', 'window\target\release\WebView2Loader.dll', 'backend\target\release\mhde-backend.exe', 'node_modules\electron\dist\electron.exe')) {
+foreach ($f in @('package.json', 'web\dist\app.js', 'window\target\release\mhde.exe', 'window\target\release\WebView2Loader.dll', 'backend\target\release\mhde-backend.exe', 'node_modules\ws\package.json')) {
     if (-not (Test-Path (Join-Path $fresh $f))) { Fail "$f is missing from the download. An antivirus may have taken it; otherwise download MHDE-Windows.zip again." }
 }
 if (Test-Path -LiteralPath $App) {
@@ -421,13 +420,12 @@ New-Item -ItemType Directory -Force -Path $App | Out-Null
 if ($LASTEXITCODE -ge 8) { Fail "Copying the app failed (robocopy exit $LASTEXITCODE)." }
 Write-Host "Copied to $App"
 
-Say "The app's packages (Electron, the window, is about 100 MB)"
+Say "The app's packages"
 $env:NODE_EXTRA_CA_CERTS = $CertFile
 if ($ProxyUrl) {
     $env:HTTPS_PROXY = $ProxyUrl; $env:HTTP_PROXY = $ProxyUrl
-    $env:ELECTRON_GET_USE_PROXY = '1'; $env:GLOBAL_AGENT_HTTPS_PROXY = $ProxyUrl; $env:GLOBAL_AGENT_HTTP_PROXY = $ProxyUrl
     $bypass = ProxyBypass
-    if ($bypass) { $env:NO_PROXY = $bypass; $env:GLOBAL_AGENT_NO_PROXY = $bypass }
+    if ($bypass) { $env:NO_PROXY = $bypass }
 }
 Push-Location $App
 try {
@@ -440,19 +438,15 @@ try {
         Write-Host 'then run this again with -Proxy http://localhost:3128.'
         Fail "npm install failed (exit $LASTEXITCODE)."
     }
-    if (-not (Test-Path (Join-Path $App 'node_modules\electron\dist\electron.exe'))) {
-        & (Join-Path $Tools 'node\node.exe') node_modules\electron\install.js
-        if (-not (Test-Path (Join-Path $App 'node_modules\electron\dist\electron.exe'))) { Fail 'Electron (the window) didn''t download. Check the network, then run this again.' }
-    }
     & (Join-Path $Tools 'node\node.exe') scripts\build-web.js | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail 'Building the app''s page failed.' }
     # The Rust backend and window, compiled here. If that doesn't work, the
-    # app still starts, with Electron's window and the Node backend.
+    # app still starts, in an Edge window with the Node backend.
     if (-not $NoRust -and (Test-Path $rustupExe)) {
         Say 'The app''s window, in Rust (a few minutes the first time)'
         & (Join-Path $Tools 'node\node.exe') scripts\rust.js build
         $HaveWindow = ($LASTEXITCODE -eq 0) -and (Test-Path $RustWindow)
-        if (-not $HaveWindow) { Warn 'The Rust window didn''t build (see above), so the shortcut opens Electron''s. If MHDE is open, close it and run this again.' }
+        if (-not $HaveWindow) { Warn 'The Rust window didn''t build (see above), so the shortcut opens MHDE in an Edge window. If MHDE is open, close it and run this again; or use the ready-made download (README).' }
     }
 } finally { Pop-Location }
 }
@@ -465,32 +459,37 @@ $shell = New-Object -ComObject WScript.Shell
 # The shortcuts start the app's own program directly: no script
 # in between, since many work laptops block Windows Script Host (.vbs) by
 # group policy. The app finds its tools and certificates by itself.
-$electron = Join-Path $App 'node_modules\electron\dist\electron.exe'
-$appArg = "`"$App`""
-$program = $electron; $programArg = $appArg
-if ($HaveWindow) { $program = $RustWindow; $programArg = '' }
+# "MHDE in an Edge window" runs Node.js minimised: the same app in a browser
+# window without tabs, for when MHDE's own isn't there or has a problem.
+$node = Join-Path $Tools 'node\node.exe'
+$edgeArg = "`"$(Join-Path $App 'scripts\app-window.js')`""
 $oldVbs = Join-Path $Root 'Launch-Native.vbs'
 if (Test-Path $oldVbs) { Remove-Item -Force $oldVbs }
-function MakeLink([string]$path, [string]$target, [string]$arguments, [string]$description, [string]$dir = $App) {
+function MakeLink([string]$path, [string]$target, [string]$arguments, [string]$description, [string]$dir = $App, [int]$style = 1) {
     $l = $shell.CreateShortcut($path)
     $l.TargetPath = $target
     $l.Arguments = $arguments
     $l.WorkingDirectory = $dir
     $l.IconLocation = "$(Join-Path $Root 'icon.ico'),0"
     $l.Description = $description
+    $l.WindowStyle = $style      # 1 normal, 7 minimised
     $l.Save()
 }
 # the shortcuts from before the app was renamed
 foreach ($p in $OldLinks) { if (Test-Path -LiteralPath $p) { Remove-Item -Recurse -Force -LiteralPath $p } }
 New-Item -ItemType Directory -Force -Path $StartMenu | Out-Null
-MakeLink (Join-Path $StartMenu "$AppName.lnk") $program $programArg 'C, C++ and Rust: editor, build, run, debug, tests, sandbox, guides'
-$fallback = Join-Path $StartMenu 'MHDE with the old window (Electron).lnk'
-if ($HaveWindow) { MakeLink $fallback $electron $appArg 'The same app in Electron''s window, if the new one has a problem' }
-elseif (Test-Path -LiteralPath $fallback) { Remove-Item -Force -LiteralPath $fallback }
+function MakeAppLink([string]$path) {
+    $about = 'C, C++ and Rust: editor, build, run, debug, tests, sandbox, guides'
+    if ($HaveWindow) { MakeLink $path $RustWindow '' $about } else { MakeLink $path $node $edgeArg $about $App 7 }
+}
+MakeAppLink (Join-Path $StartMenu "$AppName.lnk")
+$gone = Join-Path $StartMenu 'MHDE with the old window (Electron).lnk'
+if (Test-Path -LiteralPath $gone) { Remove-Item -Force -LiteralPath $gone }
+MakeLink (Join-Path $StartMenu 'MHDE in an Edge window.lnk') $node $edgeArg 'The same app in a browser window without tabs, if its own window has a problem' $App 7
 MakeLink (Join-Path $StartMenu "Uninstall $AppName.lnk") (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'Install-Native.ps1')`" -Uninstall" 'Removes the Windows version (your notes and code stay)' $Root
 Write-Host "Start menu: $StartMenu"
 if (-not $NoDesktop) {
-    MakeLink $DesktopLink $program $programArg 'C, C++ and Rust: editor, build, run, debug, tests, sandbox, guides'
+    MakeAppLink $DesktopLink
     Write-Host "Desktop:    $DesktopLink"
 }
 
@@ -500,8 +499,8 @@ Write-Host 'Your notes vault can stay in Documents or OneDrive: add it in Guides
 if (-not $NoPath) { Write-Host 'clang++, gcc, gdb, cmake, git and cargo now work in any NEW terminal window (ones already open keep the old PATH).' }
 if ($Built) { Write-Host "To update later: download MHDE-Windows.zip again, extract it, and run 'Install on Windows (no WSL).cmd'." }
 else { Write-Host "To update later: download the new version and run 'Install on Windows (no WSL).cmd' again." }
-if ($HaveWindow) { Write-Host 'If the new window has a problem, "MHDE with the old window (Electron)" is in the Start menu too.' }
+if ($HaveWindow) { Write-Host 'If its window has a problem, "MHDE in an Edge window" is in the Start menu too.' }
 if (Ask 'Start it now?') {
-    if ($HaveWindow) { Start-Process -FilePath $program -WorkingDirectory $App }
-    else { Start-Process -FilePath $electron -ArgumentList $appArg -WorkingDirectory $App }
+    if ($HaveWindow) { Start-Process -FilePath $RustWindow -WorkingDirectory $App }
+    else { Start-Process -FilePath $node -ArgumentList $edgeArg -WorkingDirectory $App -WindowStyle Minimized }
 }

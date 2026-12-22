@@ -134,7 +134,6 @@ async function open({ cwd, title, argv, rows = 24, cols = 80, env: extraEnv, wat
   const dir = expand(cwd) || os.homedir();
   const program = argv && argv.length ? argv : platform.terminalShell();
   const env = { ...process.env, ...(extraEnv && typeof extraEnv === 'object' ? extraEnv : {}) };
-  delete env.ELECTRON_RUN_AS_NODE;
   const name = title || path.basename(program[0]).replace(/\.exe$/i, '');
   if (ask) return ask('pty.open', { cwd: dir, title: name, argv: program, rows, cols, env, watch: !!watch, wantTty: !!wantTty });
   const id = String(nextId++);

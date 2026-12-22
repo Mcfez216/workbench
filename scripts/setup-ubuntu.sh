@@ -5,7 +5,7 @@
 #   bash scripts/setup-ubuntu.sh               packages; says what to do about Node.js
 #   bash scripts/setup-ubuntu.sh --with-node   also installs Node.js 22 from NodeSource
 #   bash scripts/setup-ubuntu.sh --with-rust   also installs Rust with rustup (rustc, cargo,
-#                                              rust-analyzer, clippy, rustfmt) for your user
+#                                              rust-analyzer, clippy, rustfmt) for your user; the app's own window is made with it
 #   bash scripts/setup-ubuntu.sh --with-dos    also DOSBox-X (note 0.4; Open Watcom is
 #                                              the vault's scripts/install-open-watcom.sh)
 #   bash scripts/setup-ubuntu.sh --dry-run     shows what apt would do, changes nothing
@@ -60,11 +60,8 @@ packages=(
 	man-db manpages-dev
 	ca-certificates curl xdg-utils fonts-dejavu-core
 
-	# --- what the Electron window needs (a minimal Ubuntu or WSL lacks some) ---
-	libnss3 libnspr4 libgbm1 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1
-	libxrandr2 libxfixes3 libpango-1.0-0 libcairo2 libx11-xcb1
-	"$(pick libgtk-3-0)" "$(pick libasound2)" "$(pick libcups2)"
-	"$(pick libatk-bridge2.0-0)" "$(pick libatk1.0-0)" "$(pick libatspi2.0-0)"
+	# --- the app's own window (window/): the system's web view, and sound in it ---
+	libwebkit2gtk-4.1-dev pkg-config gstreamer1.0-plugins-good gstreamer1.0-libav
 )
 [ $WSL = 1 ] && packages+=(wslu)		# wslview: links open in your Windows browser
 [ $WITH_DOS = 1 ] && packages+=(dosbox-x)
@@ -77,7 +74,7 @@ else
 	sudo apt-get install -y "${packages[@]}"
 fi
 
-# --- Node.js: Electron needs 22.12 or newer; Ubuntu's nodejs is older ---
+# --- Node.js: the app needs 22.12 or newer; Ubuntu's nodejs is older ---
 node_ok() {
 	command -v node >/dev/null 2>&1 || return 1
 	node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=12)?0:1)'
@@ -108,31 +105,12 @@ if [ -n "${CONDA_PREFIX:-}" ]; then
 	esac
 fi
 
-# --- Electron's sandbox on Ubuntu 24.04+ (not WSL) ---
-# Ubuntu stops programs from making user namespaces unless AppArmor allows
-# them, and Chromium's sandbox needs one. This gives the app's own Electron
-# that permission, nothing else (the same kind of profile Ubuntu ships for
-# Chrome and VS Code).
-if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1 ]; then
-	say "AppArmor: let this app's Electron use its sandbox"
-	ELECTRON="$DIR/node_modules/electron/dist/electron"
-	if [ ! -x "$ELECTRON" ]; then
-		echo "Run 'npm install' first, then this script again (it needs Electron's path)."
-	elif [ $DRY = 1 ]; then
-		echo "Would write /etc/apparmor.d/$APP for $ELECTRON"
-	else
-		sudo tee "/etc/apparmor.d/$APP" >/dev/null <<-PROFILE
-		abi <abi/4.0>,
-		include <tunables/global>
-
-		profile $APP "$ELECTRON" flags=(unconfined) {
-		  userns,
-		  include if exists <local/$APP>
-		}
-		PROFILE
-		sudo apparmor_parser -r "/etc/apparmor.d/$APP"
-		echo "Done. If you move the app's folder, run this script again."
-	fi
+# This script used to give Electron, the app's old window, an AppArmor
+# permission. The new window doesn't need it: take it back.
+if [ $DRY = 0 ] && grep -qs "node_modules/electron" "/etc/apparmor.d/$APP"; then
+	sudo apparmor_parser -R "/etc/apparmor.d/$APP" || true
+	sudo rm -f "/etc/apparmor.d/$APP"
+	echo "Removed the old window's AppArmor permission"
 fi
 
 # --- WSL ---
@@ -174,7 +152,7 @@ fi
 say "Next"
 cat <<EOF
   cd "$DIR"
-  npm install                 # downloads Electron (about 100 MB)
-  npm start
+  npm install
+  npm start                   # compiles the app's window the first time (it needs Rust: --with-rust)
   npm run install-desktop     # optional: a launcher$([ $WSL = 1 ] && echo ' (WSLg may also list it in the Windows Start menu)')
 EOF

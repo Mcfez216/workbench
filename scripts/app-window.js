@@ -1,6 +1,7 @@
 'use strict';
-// The app in its own window without Electron, for systems Electron doesn't
-// support (OpenBSD, FreeBSD). The backend runs here; Chromium opens the page
+// The app in a browser's window, for systems the Rust window (window/) isn't for
+// (OpenBSD, FreeBSD, macOS), and anywhere that window can't be built or has a
+// problem. The backend runs here; Chromium (on Windows, Edge) opens the page
 // in "app" mode: a plain window with no tabs, no address bar and no
 // bookmarks, with its own profile, so it's a separate program in your
 // window list rather than one more browser tab. Without Chromium, Firefox
@@ -22,11 +23,14 @@ const http = require('http');
 const ROOT = path.join(__dirname, '..');
 const STATE = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'cpp-path-workbench');
 const RUNNING = path.join(STATE, 'window-backend.json');
+const WIN = process.platform === 'win32';
+const BACKEND = path.join(ROOT, 'backend', 'target', 'release', WIN ? 'mhde-backend.exe' : 'mhde-backend');
+if (!process.env.MHDE_BACKEND && fs.existsSync(BACKEND)) process.env.MHDE_BACKEND = 'rust';
 const CHECK = process.argv.includes('--check');
 
 function onPath(cmd) {
-  if (cmd.includes('/')) return fs.existsSync(cmd) ? cmd : null;
-  for (const d of (process.env.PATH || '').split(':').concat(['/usr/local/bin', '/usr/bin'])) {
+  if (cmd.includes('/') || path.isAbsolute(cmd)) return fs.existsSync(cmd) ? cmd : null;
+  for (const d of (process.env.PATH || '').split(path.delimiter).concat(WIN ? [] : ['/usr/local/bin', '/usr/bin'])) {
     if (!d) continue;
     const p = path.join(d, cmd);
     try { fs.accessSync(p, fs.constants.X_OK); return p; } catch (e) { /* next */ }
@@ -39,6 +43,14 @@ function onPath(cmd) {
 // profile goes inside that one.
 const CHROMIUMS = ['chrome', 'chromium', 'chromium-browser', 'ungoogled-chromium', 'iridium', 'google-chrome', 'brave-browser'];
 const FIREFOXES = ['firefox', 'firefox-esr', 'librewolf'];
+if (WIN) {     // not on PATH there; Edge is part of Windows
+  const roots = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean);
+  CHROMIUMS.splice(0, Infinity, ...['Microsoft\\Edge\\Application\\msedge.exe', 'Google\\Chrome\\Application\\chrome.exe'].flatMap((b) => roots.map((r) => path.join(r, b))));
+  FIREFOXES.splice(0, Infinity, ...roots.map((r) => path.join(r, 'Mozilla Firefox', 'firefox.exe')));
+} else if (process.platform === 'darwin') {
+  CHROMIUMS.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium');
+  FIREFOXES.push('/Applications/Firefox.app/Contents/MacOS/firefox');
+}
 function pickBrowser() {
   const want = process.env.CPW_BROWSER;
   if (want) {
@@ -90,7 +102,8 @@ async function startBackend() {
   fs.rmSync(urlFile, { force: true });
   const log = fs.openSync(path.join(STATE, 'window.log'), 'a');
   const child = spawn(...require('../server/launch').command(), {
-    cwd: ROOT, detached: true, stdio: ['ignore', log, log],
+    cwd: ROOT, detached: !WIN, stdio: ['ignore', log, log],
+    windowsHide: true,   // a hidden console, which the compilers it runs share
     env: { ...process.env, CPW_URL_FILE: urlFile, CPW_EXIT_WHEN_CLOSED: process.env.CPW_EXIT_WHEN_CLOSED || '20' },
   });
   let exited = null;
@@ -111,10 +124,12 @@ async function main() {
     if (!b.error) console.log(`${path.basename(b.path)} ${browserArgs(b, 'URL').join(' ')}`);
     process.exit(b.error ? 1 : 0);
   }
-  const build = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build-web.js')], { cwd: ROOT, stdio: 'ignore' });
+  const build = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build-web.js')], { cwd: ROOT, stdio: 'ignore', windowsHide: true });
   if (build.status !== 0) console.error('Rebuilding the page failed; using the last build.');
   const backend = (await runningBackend()) || (await startBackend());
   if (b.error) {
+    // WSL: your Windows browser
+    if (require('../server/distro').WSL) spawn('wslview', [backend.url], { stdio: 'ignore', detached: true }).on('error', () => { /* the address below, then */ }).unref();
     console.log(`${b.error}: ${installHint()}\nMeanwhile, open this in any browser:\n  ${backend.url}`);
     return;
   }

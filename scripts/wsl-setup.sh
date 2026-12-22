@@ -24,7 +24,7 @@ find scripts server -type f \( -name '*.sh' -o -name '*.py' \) -exec sed -i 's/\
 chmod +x scripts/*.sh
 
 # A company proxy (Install.ps1 passes Windows' settings in CPW_PROXY):
-# apt, curl, npm, git and Electron's download go through it from here on
+# apt, curl, npm, git and cargo go through it from here on
 . scripts/wsl-proxy.sh
 proxy_setup || { echo "The network isn't usable yet: fix what it says above, then run the installer again." >&2; exit 1; }
 
@@ -34,19 +34,18 @@ if [ $QUICK = 0 ]; then
 	hash -r
 fi
 
-say "The app's packages (Electron is about 100 MB)"
+say "The app's packages"
 npm install --no-audit --no-fund
 node scripts/build-web.js
 
-# Electron (what draws the app's window) fetches its program the first time
-# it runs, not during npm install: get it now, while you can see it happen,
-# instead of on the first start from the Start menu.
-say "Electron, the app's window (about 100 MB)"
-if ! node node_modules/electron/install.js || [ ! -x node_modules/electron/dist/electron ]; then
-	echo "Electron didn't download. Check the internet connection (and any proxy), then run this again." >&2
+# Compiled now, while you can see it happen, instead of on the first start
+# from the Start menu.
+say "The app's window, in Rust (a few minutes the first time)"
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+if ! node scripts/rust.js build || [ ! -x window/target/release/mhde ]; then
+	echo "The app's window didn't build: see above. Check the internet connection (and any proxy), then run this again." >&2
 	exit 1
 fi
-echo "OK: $(cat node_modules/electron/dist/version 2>/dev/null || echo installed)"
 
 say "Done"
 echo "Start it from the Windows Start menu or desktop: MHDE (McFez's HomeBrew Development Environment)."

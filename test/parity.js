@@ -202,7 +202,7 @@ async function terminals(c, cwd) {
     listed.replay = listed.replay.slice(-100000);
     got.push([argv, { ...plain(t, cwd), id: 0 }, plain(out, cwd), code, plain(listed, cwd), await c.call('pty.write', { id, data: 'x' }), await c.call('pty.close', { id }), await c.call('pty.close', { id })]);
   };
-  await one(['sh', '-c', 'echo "é→😀 $TERM $COLORTERM [$ELECTRON_RUN_AS_NODE] $MINE"; pwd; test -t 0 && test -t 1 && test -t 2 && echo tty; exit 5'], [], { env: { MINE: 'mine' }, title: 'a title' });
+  await one(['sh', '-c', 'echo "é→😀 $TERM $COLORTERM $MINE"; pwd; test -t 0 && test -t 1 && test -t 2 && echo tty; exit 5'], [], { env: { MINE: 'mine' }, title: 'a title' });
   await one(['bash', '--norc', '-c', 'read -p "name? " x; echo "got $x"; read -p "more? " y; echo "$y"'], [['name? ', 'é😀\r'], ['more? ', 'ab\x7fc\r']]);
   await one(['sh', '-c', 'echo ready; exec sleep 30'], [['ready', '\x03']]);
   await one(['sh', '-c', 'kill -SEGV $$'], []);

@@ -1,13 +1,13 @@
 'use strict';
 // The Rust parts, from npm: the backend (backend/) and the window (window/).
 //   npm run rust build    compile them
-//   npm run rust start    the app, all in Rust but for the half that's still Node
+//   npm run rust start    the app in the Rust window (npm start does the same)
 //   npm run rust web      the same in a browser (needs only the backend)
 //   npm run rust test     cargo test, then npm test's tests against the backend,
 //                         and the window used on a virtual screen (Linux)
-// MHDE_WINDOW=electron keeps Electron's window.
 const { spawnSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
@@ -15,6 +15,10 @@ const WIN = process.platform === 'win32';
 const OUT = path.join(ROOT, 'window', 'target', 'release');
 const WINDOW = path.join(OUT, WIN ? 'mhde.exe' : 'mhde');
 const env = { ...process.env, MHDE_BACKEND: 'rust' };
+// a desktop launcher doesn't read your shell's files, where rustup puts this
+const CARGO = path.join(process.env.CARGO_HOME || path.join(os.homedir(), '.cargo'), 'bin');
+const PATH = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+if (fs.existsSync(CARGO)) env[PATH] = [env[PATH], CARGO].filter(Boolean).join(path.delimiter);
 
 // { ok, code, missing }: nothing here decides to stop
 function attempt(cmd, args, options = {}) {
@@ -67,22 +71,33 @@ function buildWindow() {
   return true;
 }
 
-function main(what) {
-  if (!['build', 'start', 'web', 'test'].includes(what)) { console.error('npm run rust build | start | web | test'); process.exit(1); }
-  const wantWindow = what !== 'web' && process.env.MHDE_WINDOW !== 'electron';
-  if (what === 'test') run('cargo', cargoArgs('test', 'backend'));
-  run('cargo', cargoArgs('build', 'backend'));
-  const haveWindow = wantWindow && buildWindow();
-  if (what === 'build') { if (wantWindow && !haveWindow) process.exitCode = 3; return; }   // 3: the backend is fine, the window isn't there
+// The window, brought up to date first (a moment, when nothing changed)
+function start() {
+  const first = !fs.existsSync(WINDOW);
+  if (first) console.log('Building MHDE\'s window: a few minutes, only the first time...');
+  const backend = attempt('cargo', cargoArgs('build', 'backend'));
+  // no Rust here (any more): what was built before still works
+  const ready = backend.missing ? !first : backend.ok && buildWindow();
   node('scripts', 'build-web.js');
-  if (what === 'start') {
-    if (haveWindow) return run(WINDOW, ['--root', ROOT, '--node', process.execPath]);
-    env.MHDE_WINDOW = 'electron';
-    node('scripts', 'start.js');
-  }
-  if (what === 'web') { process.env.MHDE_BACKEND = 'rust'; run(...require('../server/launch').command()); }
-  if (what === 'test') { node('test', 'parity.js'); node('test', 'run-all.js'); if (haveWindow) { run('cargo', cargoArgs('test', 'window')); node('test', 'window-smoke.js'); } }
+  if (ready) return run(WINDOW, ['--root', ROOT, '--node', process.execPath]);
+  if (backend.missing) console.log('Rust isn\'t installed, and MHDE\'s own window is made with it: https://rustup.rs');
+  console.log('Opening MHDE in a browser window instead.');
+  if (!backend.ok) env.MHDE_BACKEND = 'node';
+  return node('scripts', 'app-window.js');
 }
 
-module.exports = { WINDOW, webviewLoader };
+function main(what) {
+  if (!['build', 'start', 'web', 'test'].includes(what)) { console.error('npm run rust build | start | web | test'); process.exit(1); }
+  if (what === 'start') return start();
+  if (what === 'test') run('cargo', cargoArgs('test', 'backend'));
+  run('cargo', cargoArgs('build', 'backend'));
+  const haveWindow = what !== 'web' && buildWindow();
+  if (what === 'build') { if (!haveWindow) process.exitCode = 3; return undefined; }   // 3: the backend is fine, the window isn't there
+  node('scripts', 'build-web.js');
+  if (what === 'web') { process.env.MHDE_BACKEND = 'rust'; run(...require('../server/launch').command()); }
+  if (what === 'test') { node('test', 'parity.js'); node('test', 'run-all.js'); if (haveWindow) { run('cargo', cargoArgs('test', 'window')); node('test', 'window-smoke.js'); } }
+  return undefined;
+}
+
+module.exports = { WINDOW, webviewLoader, start };
 if (require.main === module) main(process.argv[2] || 'build');

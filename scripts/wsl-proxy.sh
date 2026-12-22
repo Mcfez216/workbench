@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behind a company proxy: makes apt, curl, npm, git and Electron's download
+# Behind a company proxy: makes apt, curl, npm, git and cargo
 # go through it, and trusts the company's HTTPS-inspection certificate if
 # the proxy re-signs HTTPS (the usual cause of "certificate verify failed").
 # Sourced by wsl-setup.sh, so what it exports carries on into the setup.
@@ -82,8 +82,6 @@ proxy_setup() {
 			proxy="$fixed"
 		fi
 		export http_proxy="$proxy" https_proxy="$proxy" HTTP_PROXY="$proxy" HTTPS_PROXY="$proxy" no_proxy="$noproxy" NO_PROXY="$noproxy"
-		# Electron's download reads its own variables
-		export ELECTRON_GET_USE_PROXY=1 GLOBAL_AGENT_HTTP_PROXY="$proxy" GLOBAL_AGENT_HTTPS_PROXY="$proxy" GLOBAL_AGENT_NO_PROXY="$noproxy"
 		# apt runs as root and doesn't see these: tell it in its own config
 		printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' "$proxy" "$proxy" \
 			| $CPW_SUDO tee "$CPW_ROOT/etc/apt/apt.conf.d/95cpp-path-workbench-proxy" >/dev/null
@@ -113,8 +111,8 @@ proxy_setup() {
 			return 1 ;;
 	esac
 
-	# What the setup's own steps need, and the app later (Electron's
-	# self-fetch, git, npm in its terminal)
+	# What the setup's own steps need, and the app later (git, npm
+	# and cargo in its terminal)
 	local bundle=/etc/ssl/certs/ca-certificates.crt
 	[ -n "$cert_note" ] && export NODE_EXTRA_CA_CERTS="$bundle"
 	if command -v npm >/dev/null 2>&1; then
@@ -126,9 +124,8 @@ proxy_setup() {
 	{
 		echo "# Written by MHDE's setup (scripts/wsl-proxy.sh). Delete this file to stop using the proxy."
 		if [ -n "$proxy" ]; then
-			for v in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY GLOBAL_AGENT_HTTP_PROXY GLOBAL_AGENT_HTTPS_PROXY; do printf "export %s='%s'\n" "$v" "$proxy"; done
-			printf "export no_proxy='%s' NO_PROXY='%s' GLOBAL_AGENT_NO_PROXY='%s'\n" "$noproxy" "$noproxy" "$noproxy"
-			echo "export ELECTRON_GET_USE_PROXY=1"
+			for v in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; do printf "export %s='%s'\n" "$v" "$proxy"; done
+			printf "export no_proxy='%s' NO_PROXY='%s'\n" "$noproxy" "$noproxy"
 		fi
 		[ -n "$cert_note" ] && echo "export NODE_EXTRA_CA_CERTS='$bundle'"
 	} >"$CPW_PROXY_ENV"

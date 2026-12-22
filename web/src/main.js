@@ -294,7 +294,6 @@ async function restoreSession() {
       else if (s.kind === 'tags') runCommand('notes.tags');
       else if (s.kind === 'irc') runCommand('irc.open');
       else if (s.kind === 'mail') runCommand('mail.open');
-      else if (s.kind === 'music') runCommand('music.open', 'restore');
       else if (s.kind === 'settings') runCommand('app.settings');
       else if (s.kind === 'welcome') runCommand('help.welcome');
       else if (s.kind === 'start') runCommand('help.start');
