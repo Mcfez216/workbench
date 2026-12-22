@@ -46,6 +46,8 @@ async function until(what, fn, ms = 20000) {
   }
 }
 const running = () => ps('Get-CimInstance Win32_Process | Where-Object { $_.Name -in "mhde.exe","mhde-backend.exe" -or ($_.Name -eq "node.exe" -and $_.CommandLine -like "*bridge.js*") } | ForEach-Object { $_.Name }').split(/\s+/).filter(Boolean);
+// every visible window's title
+const windows = () => ps(`Add-Type 'using System;using System.Text;using System.Collections.Generic;using System.Runtime.InteropServices;public class W{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);public static string All(){var r=new List<string>();EnumWindows((h,l)=>{if(IsWindowVisible(h)){var s=new StringBuilder(200);GetWindowText(h,s,200);r.Add(s.ToString());}return true;},IntPtr.Zero);return String.Join("|",r);}}'; [W]::All()`);
 const stopAll = () => spawnSync('taskkill', ['/F', '/IM', 'mhde.exe', '/IM', 'mhde-backend.exe']);
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return ''; } };
 
@@ -108,10 +110,11 @@ function crashTrace(app) {
   };
 
   await step('the window opens with the app in it', async () => {
+    let why = '';
     const browser = await until('WebView2', () => {
       if (ended !== null) throw new Error(`mhde.exe stopped (exit ${ended})`);
-      return chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 3000 }).catch(() => null);
-    }, 60000);
+      return chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 15000 }).catch((e) => { why = e.message; return null; });
+    }, 60000).catch((e) => { throw new Error(`${e.message}\n${why}`); });
     page = await until('the page', () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().startsWith('http://127.0.0.1')), 30000);
     page.on('pageerror', (e) => note('warning', 'error in the page', e.message));
     await page.waitForSelector('.menubar-item', { timeout: 30000 });
@@ -123,6 +126,11 @@ function crashTrace(app) {
   if (!page) {
     note('error', 'what it said', `start.log:\n${read(path.join(data, 'start.log'))}\nbackend.log:\n${read(path.join(data, 'backend.log'))}\nrunning: ${running()}`);
     if (ended > 255) crashTrace(dir);
+    else {
+      const web = ps('Get-CimInstance Win32_Process -Filter "Name=\'msedgewebview2.exe\'" | ForEach-Object { $_.CommandLine }').split('\n').map((l) => l.trim().slice(0, 900));
+      const answer = await fetch(`http://127.0.0.1:${PORT}/json/list`).then((r) => r.text(), (e) => `${e.message}: ${e.cause && e.cause.code}`);
+      note('error', 'the web view', `windows: ${windows()}\nport ${PORT}: ${answer.slice(0, 600)}\nWebView2: ${ps('(Get-ChildItem "${env:ProgramFiles(x86)}\\Microsoft\\EdgeWebView\\Application" -ErrorAction SilentlyContinue).Name -join " "')}\n${web.length} processes\n${web.slice(0, 2).join('\n')}`);
+    }
     stopAll();
     process.exit(1);
   }
@@ -173,7 +181,7 @@ function crashTrace(app) {
     await until('its web view\'s own folder', () => fs.existsSync(path.join(data, 'music')), 15000);
     await wait(6000);
     assert.strictEqual(ended, null, 'the app stopped');
-    const titles = ps(`Add-Type 'using System;using System.Text;using System.Collections.Generic;using System.Runtime.InteropServices;public class W{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);public static string All(){var r=new List<string>();EnumWindows((h,l)=>{if(IsWindowVisible(h)){var s=new StringBuilder(200);GetWindowText(h,s,200);r.Add(s.ToString());}return true;},IntPtr.Zero);return String.Join("|",r);}}'; [W]::All()`);
+    const titles = windows();
     assert.match(titles, /YouTube Music/);
   });
   await step('starting it again doesn\'t open a second one', async () => {
