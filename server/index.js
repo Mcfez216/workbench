@@ -103,6 +103,30 @@ function loadModules() {
   }));
 }
 
+// One message from a window: run the method, send the answer back
+async function answer(ws, raw) {
+  let msg;
+  try { msg = JSON.parse(raw); } catch (e) { return; }
+  const fn = handlers.get(msg.m);
+  if (!fn) return ws.send(JSON.stringify({ id: msg.id, e: `Unknown method ${msg.m}` }));
+  try {
+    const r = await fn(msg.p || {});
+    ws.send(JSON.stringify({ id: msg.id, r: r === undefined ? null : toWindow(msg.m, r) }));
+  } catch (err) {
+    ws.send(JSON.stringify({ id: msg.id, e: err && err.message ? err.message : String(err) }));
+  }
+}
+
+// Behind the Rust backend (bridge.js): no HTTP server here, one "window" that
+// is really a pipe. Returns the function to give each incoming message to.
+function attachPipe(send) {
+  config.load();
+  if (!handlers.size) loadModules();
+  const pipe = { readyState: 1, send };
+  sockets.add(pipe);
+  return (raw) => answer(pipe, raw);
+}
+
 function parseCookies(header) {
   const out = {};
   for (const part of (header || '').split(';')) {
@@ -173,18 +197,7 @@ function startServer({ port = 0, host = '127.0.0.1' } = {}) {
       everConnected = true;
       clearTimeout(idleTimer);
       ws.on('close', () => { sockets.delete(ws); if (!sockets.size && api.onLastClose) idleTimer = setTimeout(api.onLastClose, IDLE_MS); });
-      ws.on('message', async (raw) => {
-        let msg;
-        try { msg = JSON.parse(raw); } catch (e) { return; }
-        const fn = handlers.get(msg.m);
-        if (!fn) return ws.send(JSON.stringify({ id: msg.id, e: `Unknown method ${msg.m}` }));
-        try {
-          const r = await fn(msg.p || {});
-          ws.send(JSON.stringify({ id: msg.id, r: r === undefined ? null : toWindow(msg.m, r) }));
-        } catch (err) {
-          ws.send(JSON.stringify({ id: msg.id, e: err && err.message ? err.message : String(err) }));
-        }
-      });
+      ws.on('message', (raw) => answer(ws, raw));
     });
   });
 
@@ -201,7 +214,7 @@ function startServer({ port = 0, host = '127.0.0.1' } = {}) {
   });
 }
 
-module.exports = { startServer, register, broadcast };
+module.exports = { startServer, attachPipe, register, broadcast };
 
 // `npm run web`: no Electron, open the printed URL in a browser instead.
 if (require.main === module) {

@@ -99,11 +99,19 @@ async function inspect(exe) {
         this.view = v;
         this.bar.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.v === v)));
         clear(this.body).append(h('p', { class: 'muted' }, 'Reading...'));
-        try { this.data = await call('security.inspect', { exe: this.exe, what: v, symbol }); } catch (err) { clear(this.body).append(h('p', {}, err.message)); return; }
+        // you may click another view before this one's answer is here
+        this.data = null;
+        const turn = this.turn = {};
+        let data = null, problem = '';
+        try { data = await call('security.inspect', { exe: this.exe, what: v, symbol }); } catch (err) { problem = err.message; }
+        if (this.turn !== turn) return;
+        if (problem) { clear(this.body).append(h('p', {}, problem)); return; }
+        this.data = data;
         this.draw();
       };
       this.draw = () => {
         const d = this.data, f = this.filter.value.trim().toLowerCase();
+        if (!d) return;
         const keep = (s) => !f || String(s).toLowerCase().includes(f);
         clear(this.body);
         if (this.view === 'overview') {

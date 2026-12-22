@@ -89,6 +89,36 @@ async function test(name, fn) {
     assert.ok(!(await call('pty.list')).some((x) => x.id === t.id));
   });
 
+  if (process.platform !== 'win32') await test('terminal: closing one the moment it opens never hangs up the app itself', async () => {
+    // each opener has a process group of its own, as the app does; before the
+    // fix the hang-up reached that group about half the time
+    const { spawn } = require('child_process');
+    const opener = `const p = require('child_process').spawn('python3', [${JSON.stringify(path.join(__dirname, '..', 'server', 'pty_helper.py'))}, '/', '/bin/sh', '-c', 'sleep 5'], { stdio: ['pipe', 'ignore', 'ignore'] }); p.stdin.end(); p.on('close', () => process.exit(0));`;
+    const ends = await Promise.all(Array.from({ length: 12 }, () => new Promise((r) => spawn(process.execPath, ['-e', opener], { detached: true, stdio: 'ignore' }).on('close', (code, signal) => r(signal || code)))));
+    assert.deepStrictEqual(ends, ends.map(() => 0));
+    // and through whichever backend this is
+    const ids = await Promise.all(Array.from({ length: 20 }, async () => {
+      const t = await call('pty.open', { cwd: PROJ, argv: ['/bin/sh', '-c', 'sleep 5'] });
+      assert.strictEqual(await call('pty.close', { id: t.id }), true);
+      return t.id;
+    }));
+    await sleep(300);
+    assert.ok(!(await call('pty.list')).some((x) => ids.includes(x.id)), 'still here, and they are gone');
+  });
+
+  if (process.platform !== 'win32') await test('time limits: a program that starts another one is stopped with it, and the app goes on', async () => {
+    const f = path.join(HOME, 'forks.c');
+    fs.writeFileSync(f, '#include <unistd.h>\nint main(void) { fork(); for (;;) sleep(1); }\n');
+    const started = Date.now();
+    const r = await call('cp.judge', { file: f, cases: [{ input: '', expected: '' }], timeLimitMs: 300 });
+    assert.strictEqual(r.results[0].verdict, 'TLE');
+    assert.ok(Date.now() - started < 8000, 'didn\'t wait for the child');
+    await sleep(100);
+    const left = require('child_process').spawnSync('pgrep', ['-f', path.join(HOME, '.local', 'share', 'cpp-path-workbench', 'cp-bin', 'forks')], { encoding: 'utf8' }).stdout;
+    assert.strictEqual(left, '', 'nothing left running');
+    assert.strictEqual(await call('build.cancel', { runId: 'nothing' }), false);
+  });
+
   await test('parse: g++ and clang template errors point at your line; ld, CMake, Catch2, UBSan, Watcom too', async () => {
     const { OutputParser, catchSummary, ctestLine } = require('../server/parse');
     const run = (text, cwd = '/w') => { const p = new OutputParser(cwd); for (const l of text.split('\n')) p.line(l); return p.problems; };
@@ -1209,8 +1239,8 @@ async function test(name, fn) {
     const term = execFileSync(process.execPath, ['-e', `
       const pty = require('./server/pty'); let out = '';
       pty.init({ register() {}, onExit: [], broadcast(k, d) { if (k === 'pty.data') out += d.data; if (k === 'pty.exit') { console.log(JSON.stringify({ out, code: d.code, b: pty.backend() })); process.exit(0); } } });
-      const t = pty.open({ cwd: ${JSON.stringify(world)}, cols: 77, argv: ['bash', '-c', 'read -r x; echo "got $x"; tput cols; exit 3'] });
-      setTimeout(() => pty.write({ id: t.id, data: 'hello\\r' }), 200);
+      pty.open({ cwd: ${JSON.stringify(world)}, cols: 77, argv: ['bash', '-c', 'read -r x; echo "got $x"; tput cols; exit 3'] })
+        .then((t) => setTimeout(() => pty.write({ id: t.id, data: 'hello\\r' }), 200));
       setTimeout(() => { console.log(JSON.stringify({ out, timeout: true })); process.exit(1); }, 8000);
     `], { cwd: path.join(__dirname, '..'), env: { ...process.env, CPW_PTY: 'node-pty' }, encoding: 'utf8' });
     const t = JSON.parse(term);

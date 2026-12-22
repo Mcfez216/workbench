@@ -45,16 +45,11 @@ function skips(lang) {
 }
 
 // A terminal tab whose tty the program uses for stdin and stdout
-function ttyTerminal(title) {
-  if (platform.WIN) return Promise.resolve(null);
-  const pty = require('./pty');
-  return new Promise((resolve) => {
-    let buf = '', done = false, t = null;
-    const finish = (tty) => { if (!done) { done = true; resolve(t ? { id: t.id, tty } : null); } };
-    t = pty.open({ cwd: os.homedir(), title, argv: ['/bin/sh', '-c', 'printf "MHDE_TTY=%s\\n" "$(tty)"; printf "(The program you are debugging reads and writes here.)\\n"; exec sleep 2147483647'] },
-      { onData: (d) => { buf += d; const m = /MHDE_TTY=(\/dev\/[^\s]+)/.exec(buf); if (m) finish(m[1]); } });
-    setTimeout(() => finish(null), 4000);
-  });
+async function ttyTerminal(title) {
+  if (platform.WIN) return null;
+  const t = await require('./pty').open({ cwd: os.homedir(), title, wantTty: true,
+    argv: ['/bin/sh', '-c', 'printf "MHDE_TTY=%s\\n" "$(tty)"; printf "(The program you are debugging reads and writes here.)\\n"; exec sleep 2147483647'] });
+  return { id: t.id, tty: t.tty };
 }
 
 function signalWords(name, meaning) {
@@ -156,7 +151,7 @@ async function onStopped(d) {
 let lastTerm = null;                 // the last program terminal: closed when the next session starts
 async function start({ file, line, root, target, args = '', breakpoints }) {
   await stop({ quiet: true });
-  if (lastTerm) { try { require('./pty').close({ id: lastTerm }); } catch (e) { /* gone */ } lastTerm = null; }
+  if (lastTerm) { try { await require('./pty').close({ id: lastTerm }); } catch (e) { /* gone */ } lastTerm = null; }
   if (breakpoints) for (const [f, lines] of Object.entries(breakpoints)) bps.set(f, lines);
   const r = await require('./cmake').debug({ file, line, root, target, args, prepare: true });
   if (!r.ok) return r;

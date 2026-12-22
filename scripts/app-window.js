@@ -89,7 +89,7 @@ async function startBackend() {
   const urlFile = path.join(STATE, `url-${process.pid}`);
   fs.rmSync(urlFile, { force: true });
   const log = fs.openSync(path.join(STATE, 'window.log'), 'a');
-  const child = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js'), '--web'], {
+  const child = spawn(...require('../server/launch').command(), {
     cwd: ROOT, detached: true, stdio: ['ignore', log, log],
     env: { ...process.env, CPW_URL_FILE: urlFile, CPW_EXIT_WHEN_CLOSED: process.env.CPW_EXIT_WHEN_CLOSED || '20' },
   });

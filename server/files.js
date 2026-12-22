@@ -149,7 +149,7 @@ function grep({ root, query, limit = 400 }) {
 }
 function parseGrep(text, limit) {
   const hits = [];
-  for (const line of (text || '').split('\n')) {
+  for (const line of (text || '').split(/\r?\n/)) {   // \r: files with Windows line endings
     const m = line.match(/^(.*?):(\d+):(?:(\d+):)?(.*)$/);
     if (m) hits.push({ file: m[1], line: +m[2], col: m[3] ? +m[3] : 1, text: m[4].slice(0, 300) });
     if (hits.length >= limit) break;

@@ -19,7 +19,8 @@ const PROJ = path.join(process.env.HOME, 'cpp-path');
 
 async function main() {
   const urlFile = path.join(os.tmpdir(), `cpw-url-${process.pid}`);
-  const srv = spawn(process.execPath, [path.join(root, 'server', 'index.js'), '--web'], { env: { ...process.env, CPW_URL_FILE: urlFile }, stdio: ['ignore', 'inherit', 'inherit'] });
+  const [cmd, args] = require('../server/launch').command();   // Node's backend, or Rust's (MHDE_BACKEND=rust)
+  const srv = spawn(cmd, args, { env: { ...process.env, CPW_URL_FILE: urlFile }, stdio: ['ignore', 'inherit', 'inherit'] });
   for (let i = 0; i < 100 && !fs.existsSync(urlFile); i++) await new Promise((r) => setTimeout(r, 100));
   const url = fs.readFileSync(urlFile, 'utf8');
   fs.rmSync(urlFile);
@@ -844,7 +845,8 @@ async function main() {
       await page.waitForSelector('.tab-page.active .sec-table', { timeout: 60000 });
       assert.match(await page.locator('.tab-page.active .sec-table').innerText(), /Stack canary/);
       await page.locator('.tab-page.active .btn', { hasText: 'Inspect: Everything off' }).click();
-      await page.locator('.tab-page.active .choice', { hasText: 'Symbols' }).click();
+      // faster than the answers come back: the last one clicked is the one shown
+      await page.locator('.tab-page.active .choices').evaluate((el) => { for (const v of ['strings', 'disasm', 'symbols', 'overview', 'symbols']) el.querySelector(`[data-v="${v}"]`).click(); });
       await page.locator('.tab-page.active .inspect-body a', { hasText: /^main$/ }).first().click();
       await page.waitForSelector('.tab-page.active pre.disasm');
       await shot('20-inspect');

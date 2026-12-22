@@ -370,7 +370,7 @@ if (-not (Test-Path (Join-Path $Source 'package.json'))) { Fail "Can't find the 
 New-Item -ItemType Directory -Force -Path $App | Out-Null
 # /MIR: the same files as the download; node_modules and the built page are
 # kept (they're made here), and so are your settings, which live elsewhere
-& robocopy.exe $Source $App /MIR /XD node_modules .git dist /XF '*.log' /NFL /NDL /NJH /NJS /NP | Out-Null
+& robocopy.exe $Source $App /MIR /XD node_modules .git dist (Join-Path $Source 'backend\target') /XF '*.log' /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { Fail "Copying the app failed (robocopy exit $LASTEXITCODE)." }
 Write-Host "Copied to $App"
 

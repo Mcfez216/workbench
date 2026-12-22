@@ -10,68 +10,22 @@
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const config = require('./config');
 const platform = require('./platform');
 const pty = require('./pty');
-const { OutputParser } = require('./parse');
+const run = require('./run');
 
 let api;
-const runs = new Map();
-let nextRun = 1;
 
 // ------------------------------------------------------------------ running tools
-function execStream({ cmd, args, cwd, title, env, source, input, quiet, onLine, timeoutMs }) {
-  const runId = String(nextRun++);
-  const parser = new OutputParser(cwd, { source });
-  let partial = '';
-  let output = '';
-  const child = spawn(cmd, args, { cwd, env: { ...process.env, LC_ALL: 'C', ...env } });
-  runs.set(runId, child);
-  if (!quiet) api.broadcast('build.start', { runId, title, command: [cmd, ...args].join(' '), cwd });
-  const onText = (text) => {
-    if (!quiet) api.broadcast('build.output', { runId, text });
-    if (output.length < 4 * 1024 * 1024) output += text;
-    const lines = (partial + text).split('\n');
-    partial = lines.pop();
-    for (const line of lines) { parser.line(line); if (onLine) onLine(line); }
-  };
-  child.stdout.on('data', (b) => onText(b.toString('utf8')));
-  child.stderr.on('data', (b) => onText(b.toString('utf8')));
-  if (input !== undefined) child.stdin.end(input); else child.stdin.end();
-  child.stdin.on('error', () => {});
-  let timer = null;
-  if (timeoutMs) {
-    timer = setTimeout(() => { onText(`\n[stopped after ${Math.round(timeoutMs / 1000)} s: an endless loop?]\n`); child.kill('SIGKILL'); }, timeoutMs);
-  }
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (code) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      if (partial) { parser.line(partial); if (onLine) onLine(partial); }
-      runs.delete(runId);
-      const result = { runId, code, problems: parser.problems, title };
-      if (!quiet) api.broadcast('build.done', result);
-      resolve({ ...result, output });
-    };
-    child.on('error', (err) => { onText(`\n${cmd}: ${err.code === 'ENOENT' ? `not installed (${hint(cmd)})` : err.message}\n`); finish(127); });
-    child.on('close', (code, signal) => finish(code === null ? 128 + (os.constants.signals[signal] || 0) : code));
-  });
-}
+// run.js's stream(), which also says how to install what's missing
+function execStream(opts) { return run.stream({ ...opts, hint: hint(opts.cmd) }); }
 
 // "not installed (sudo apt install clang-tidy)": the line for this system
 function hint(cmd) {
   const tool = path.basename(cmd);
   if (tool === 'owcc') return 'bash scripts/install-open-watcom.sh, note 0.4';
   return require('./distro').installHint(tool);
-}
-
-function cancel({ runId }) {
-  const c = runs.get(String(runId));
-  if (c) c.kill('SIGTERM');
-  return !!c;
 }
 
 // (on Windows: ; between folders, and clang finds clang.exe)
@@ -87,29 +41,7 @@ function runProgram({ cwd, command, title, env, flags }) {
   const shell = platform.shell();
   env = { ...platform.runEnv(flags || []), ...(env || {}) };
   const script = `${command}\nstatus=$?\nprintf '\\n\\033[7m[exited with status %s - press Enter to close]\\033[0m' "$status"\nread -r _`;
-  return pty.open({ cwd, title: title || `run: ${command}`, argv: [shell, '-c', script], env }, sanitizerWatch(cwd, title || command));
-}
-
-function sanitizerWatch(cwd, title) {
-  const parser = new OutputParser(cwd);
-  let partial = '';
-  let reported = 0;
-  const flush = () => {
-    if (parser.problems.length > reported) {
-      if (process.env.CPW_DEBUG) console.error(`[runtime] ${title}: ${parser.problems.length} (was ${reported}) at ${new Date().toISOString()}`);
-      reported = parser.problems.length;
-      api.broadcast('build.runtime', { title, problems: parser.problems });
-    }
-  };
-  return {
-    onData(text) {
-      const lines = (partial + text).split(/\r?\n/);
-      partial = lines.pop();
-      for (const l of lines) parser.line(l);
-      if (/ABORTING|runtime error|SUMMARY: |RUST_BACKTRACE|panicked at/.test(text)) flush();
-    },
-    onExit() { if (partial) parser.line(partial); flush(); },
-  };
+  return pty.open({ cwd, title: title || `run: ${command}`, argv: [shell, '-c', script], env, watch: true });
 }
 
 // ------------------------------------------------------------------ one file, no CMake
@@ -185,7 +117,7 @@ async function debugSingle({ file, line, args = '', prepare = false }) {
   if (prepare) return { ok: true, ...r, output: undefined, exe: r.exe, cwd: path.dirname(file), gdb: platform.gdb(), mainBreak: 'main', target: path.basename(r.exe), lang: /\.c$/i.test(file) ? 'c' : 'cpp' };
   const stop = line ? `break ${file}:${line}` : 'break main';
   const argv = [platform.gdb(), '-q', '-ex', 'set pagination off', '-ex', stop, '-ex', 'run', '--args', r.exe, ...String(args).split(/\s+/).filter(Boolean)];
-  const term = pty.open({ cwd: path.dirname(file), title: `gdb: ${path.basename(r.exe)}`, argv, env: { ASAN_OPTIONS: 'detect_leaks=0' } });
+  const term = await pty.open({ cwd: path.dirname(file), title: `gdb: ${path.basename(r.exe)}`, argv, env: { ASAN_OPTIONS: 'detect_leaks=0' } });
   return { ok: true, ...r, terminal: term, target: path.basename(r.exe), breakpoint: stop.slice(6) };
 }
 
@@ -204,7 +136,7 @@ async function tsanSingle({ file, args = '' }) {
   tsanAvailable();
   const r = await buildSingle({ file, variant: 'tsan' });
   if (r.code !== 0) return { ok: false, ...r, output: undefined };
-  const term = runProgram({ cwd: path.dirname(file), command: `${Object.entries(TSAN_ENV).map(([k, v]) => `${k}='${v}' `).join('')}./${q(path.basename(r.exe))} ${args}`.trim(), title: `ThreadSanitizer: ${path.basename(file)}` });
+  const term = await runProgram({ cwd: path.dirname(file), command: `${Object.entries(TSAN_ENV).map(([k, v]) => `${k}='${v}' `).join('')}./${q(path.basename(r.exe))} ${args}`.trim(), title: `ThreadSanitizer: ${path.basename(file)}` });
   return { ok: true, ...r, terminal: term, target: path.basename(r.exe) };
 }
 
@@ -212,7 +144,7 @@ async function valgrindSingle({ file, args = '' }) {
   if (!which('valgrind')) throw new Error(`Valgrind is not installed (${hint('valgrind')})`);
   const r = await buildSingle({ file, variant: 'valgrind' });
   if (r.code !== 0) return { ok: false, ...r, output: undefined };
-  const term = runProgram({ cwd: path.dirname(file), command: `${VALGRIND.join(' ')} ${q(r.exe)} ${args}`.trim(), title: `valgrind: ${path.basename(file)}` });
+  const term = await runProgram({ cwd: path.dirname(file), command: `${VALGRIND.join(' ')} ${q(r.exe)} ${args}`.trim(), title: `valgrind: ${path.basename(file)}` });
   return { ok: true, ...r, terminal: term, target: path.basename(r.exe) };
 }
 
@@ -251,7 +183,7 @@ async function sandboxRun({ source, compiler, std, lang = 'cpp', tool }) {
   }
   const res = await execStream({ cmd, args, cwd: dir, title: `sandbox: ${cmd} -std=${args[0].slice(5)}${note ? ` (${note})` : ''}` });
   if (res.code !== 0) return { ok: false, ...res, file, lang: tc.lang, output: undefined };
-  const term = runProgram({ cwd: dir, command: vg ? `${VALGRIND.join(' ')} ./scratch-vg` : ts ? `TSAN_OPTIONS='${TSAN_ENV.TSAN_OPTIONS}' ./${path.basename(out)}` : `./${path.basename(out)}`, title: vg ? 'sandbox: valgrind' : ts ? 'sandbox: ThreadSanitizer' : 'sandbox: scratch', flags: ts ? [] : flags });
+  const term = await runProgram({ cwd: dir, command: vg ? `${VALGRIND.join(' ')} ./scratch-vg` : ts ? `TSAN_OPTIONS='${TSAN_ENV.TSAN_OPTIONS}' ./${path.basename(out)}` : `./${path.basename(out)}`, title: vg ? 'sandbox: valgrind' : ts ? 'sandbox: ThreadSanitizer' : 'sandbox: scratch', flags: ts ? [] : flags });
   return { ok: true, ...res, file, lang: tc.lang, output: undefined, terminal: term };
 }
 
@@ -425,7 +357,7 @@ function tools() {
 
 function init(a) {
   api = a;
-  a.register('build.cancel', cancel);
+  run.init(a);
   a.register('build.single', buildSingle);
   a.register('build.debugSingle', debugSingle);
   a.register('build.valgrind', valgrindSingle);

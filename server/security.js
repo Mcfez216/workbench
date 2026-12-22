@@ -124,7 +124,7 @@ async function fuzz({ file, source, lang, seconds = 30 }) {
   }
   const secs = Math.max(5, Math.min(600, +seconds || 30));
   const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-  const term = runProgram({ cwd: dir, title: `fuzz: ${name}`, command: `${q(exe)} -max_total_time=${secs} -use_value_profile=1 -print_final_stats=1 -artifact_prefix=${q(crashes + '/')} ${q(corpus)}; echo; echo "Crashing inputs are kept in ${crashes.replace(/"/g, '')}. Run one again: ${exe.replace(/"/g, '')} <file>"` });
+  const term = await runProgram({ cwd: dir, title: `fuzz: ${name}`, command: `${q(exe)} -max_total_time=${secs} -use_value_profile=1 -print_final_stats=1 -artifact_prefix=${q(crashes + '/')} ${q(corpus)}; echo; echo "Crashing inputs are kept in ${crashes.replace(/"/g, '')}. Run one again: ${exe.replace(/"/g, '')} <file>"` });
   return { ok: true, ...b, output: undefined, terminal: term, exe, crashes, corpus, target, seconds: secs };
 }
 

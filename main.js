@@ -10,7 +10,7 @@
 
 const { app, BrowserWindow, Menu, dialog, session, shell } = require('electron');
 const path = require('path');
-const { startServer, api } = require('./server/index');
+const { startServer, api } = require('./server/launch');
 
 const MUSIC_PAGES = /^https:\/\/(music\.youtube\.com|www\.youtube\.com|m\.youtube\.com|consent\.youtube\.com|accounts\.google\.com|accounts\.youtube\.com|(www\.)?google\.[a-z.]+)(\/|$)/;
 

@@ -1,0 +1,21 @@
+[package]
+name = "mhde-backend"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-2.0-only"
+description = "MHDE's backend in Rust, taking over from server/ one group of methods at a time"
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
+getrandom = "0.4.4"
+icu_collator = "2.4.1"
+icu_locale_core = "2.4.0"
+portable-pty = "0.9.0"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value", "preserve_order"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "process", "io-util", "signal", "sync", "time", "fs"] }
+
+[target."cfg(unix)".dependencies]
+rustix = { version = "1.1.6", features = ["process"] }

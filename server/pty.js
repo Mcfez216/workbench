@@ -9,6 +9,9 @@
 //             Linux, where CPW_PTY=node-pty picks it, for the tests)
 // On Windows without node-pty, a plain pipe: programs run and read your
 // typing, but there's no line editing and full-screen programs won't draw.
+//
+// Behind the Rust backend, backend/src/terminal.rs has the terminals; this
+// file only says what to run in a new one.
 
 const { spawn } = require('child_process');
 const { StringDecoder } = require('string_decoder');
@@ -16,12 +19,14 @@ const path = require('path');
 const os = require('os');
 const { expand } = require('./config');
 const platform = require('./platform');
+const { OutputParser } = require('./parse');
 
 const HELPER = path.join(__dirname, 'pty_helper.py');
 const REPLAY_LIMIT = 256 * 1024;
 const sessions = new Map();
 let nextId = 1;
 let api;
+let ask = null;               // (method, params) => Promise: set by bridge.js
 
 function frame(kind, payload) {
   const head = Buffer.alloc(5);
@@ -97,15 +102,43 @@ function startPipe(dir, program, env) {
   };
 }
 
-// hooks (from other backend modules only, never from the window): onData
-// sees the output, onExit the exit code. Build uses them to spot sanitizer
-// reports in a program you ran.
-function open({ cwd, title, argv, rows = 24, cols = 80, env: extraEnv }, hooks) {
-  const id = String(nextId++);
+// Watching what a program you ran prints: a sanitizer's report, or a Rust
+// panic, becomes a problem pointing at the line in your code
+function sanitizerWatch(cwd, title) {
+  const parser = new OutputParser(cwd);
+  let partial = '';
+  let reported = 0;
+  const flush = () => {
+    const { problems } = parser;
+    if (problems.length > reported) {
+      if (process.env.CPW_DEBUG) console.error(`[runtime] ${title}: ${problems.length} (was ${reported}) at ${new Date().toISOString()}`);
+      reported = problems.length;
+      api.broadcast('build.runtime', { title, problems });
+    }
+  };
+  return {
+    onData(text) {
+      const lines = (partial + text).split(/\r?\n/);
+      partial = lines.pop();
+      for (const l of lines) parser.line(l);
+      if (/ABORTING|runtime error|SUMMARY: |RUST_BACKTRACE|panicked at/.test(text)) flush();
+    },
+    onExit() { if (partial) parser.line(partial); flush(); },
+  };
+}
+
+// watch: look for problems in what the program prints (see above).
+// Resolves { id, title, cwd, tty }; tty, the terminal's device, only when
+// wantTty asks for it, and null where there isn't one.
+async function open({ cwd, title, argv, rows = 24, cols = 80, env: extraEnv, watch = false, wantTty = false }) {
   const dir = expand(cwd) || os.homedir();
   const program = argv && argv.length ? argv : platform.terminalShell();
   const env = { ...process.env, ...(extraEnv && typeof extraEnv === 'object' ? extraEnv : {}) };
   delete env.ELECTRON_RUN_AS_NODE;
+  const name = title || path.basename(program[0]).replace(/\.exe$/i, '');
+  if (ask) return ask('pty.open', { cwd: dir, title: name, argv: program, rows, cols, env, watch: !!watch, wantTty: !!wantTty });
+  const id = String(nextId++);
+  const hooks = watch ? sanitizerWatch(dir, name) : null;
   const kind = backend();
   const clamp = (n) => Math.max(1, Math.min(n | 0, 1000));
   let t;
@@ -115,12 +148,12 @@ function open({ cwd, title, argv, rows = 24, cols = 80, env: extraEnv }, hooks) 
     // node-pty throws at once if the program isn't there
     t = startPipe(dir, [process.execPath, '-e', `console.error(${JSON.stringify(`could not start ${program[0]}: ${err.message}`)}); process.exit(127)`], env);
   }
-  const s = { id, title: title || path.basename(program[0]).replace(/\.exe$/i, ''), cwd: dir, t, kind, buf: '', alive: true, code: null, started: Date.now() };
+  const s = { id, title: name, cwd: dir, t, kind, buf: '', alive: true, code: null, started: Date.now() };
   const push = (text) => {
     if (!text) return;
     s.buf = (s.buf + text).slice(-REPLAY_LIMIT);
     api.broadcast('pty.data', { id, data: text });
-    if (hooks && hooks.onData) try { hooks.onData(text); } catch (e) { /* a hook never breaks the terminal */ }
+    if (hooks) try { hooks.onData(text); } catch (e) { /* a hook never breaks the terminal */ }
   };
   t.onData(push);
   t.onExit((code, last) => {
@@ -128,7 +161,7 @@ function open({ cwd, title, argv, rows = 24, cols = 80, env: extraEnv }, hooks) 
     if (!s.alive) return;
     s.alive = false; s.code = code;
     api.broadcast('pty.exit', { id, code });
-    if (hooks && hooks.onExit) try { hooks.onExit(code); } catch (e) { /* ignore */ }
+    if (hooks) try { hooks.onExit(); } catch (e) { /* ignore */ }
     // You typed exit (or pressed Enter after a program ran): the tab goes,
     // like any terminal. One that died at once stays, so you can read why.
     if (Date.now() - s.started > 2000 && sessions.get(id) === s) {
@@ -139,7 +172,17 @@ function open({ cwd, title, argv, rows = 24, cols = 80, env: extraEnv }, hooks) 
   sessions.set(id, s);
   if (kind === 'helper') resize({ id, rows, cols });
   api.broadcast('pty.opened', { id, title: s.title, cwd: dir });
-  return { id, title: s.title, cwd: dir };
+  return { id, title: s.title, cwd: dir, ...(wantTty ? { tty: await ttyOf(s) } : {}) };
+}
+
+// The program in it was asked to say (see debugger.js)
+async function ttyOf(s) {
+  for (let i = 0; i < 80 && s.alive; i++) {
+    const m = /MHDE_TTY=(\/dev\/[^\s]+)/.exec(s.buf);
+    if (m) return m[1];
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return null;
 }
 
 function write({ id, data }) {
@@ -157,6 +200,7 @@ function resize({ id, rows, cols }) {
 }
 
 function close({ id }) {
+  if (ask) return ask('pty.close', { id });
   const s = sessions.get(String(id));
   if (!s) return false;
   // Hang up on everything in the terminal; the kill is in case it can't
@@ -182,4 +226,4 @@ function init(a) {
   a.onExit.push(killAll);
 }
 
-module.exports = { init, open, write, close, backend };
+module.exports = { init, open, write, close, backend, useRust: (fn) => { ask = fn; } };
