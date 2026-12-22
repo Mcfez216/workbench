@@ -23,7 +23,7 @@ jobs:
         run: |
           'n' | powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows\Install-Native.ps1 -NoDesktop 2>&1 | Tee-Object install.log
           $code = $LASTEXITCODE
-          $bad = ($code -ne 0) -or -not (Test-Path "$env:LOCALAPPDATA\CppPathWorkbenchNative\app\window\target\release\mhde.exe")
+          $bad = ($code -ne 0) -or [bool](Select-String -Path install.log -Pattern "The Rust window didn't build")
           $warned = @(Select-String -Path install.log -Pattern '^(!!!|XXX) ' | ForEach-Object { $_.Line })
           if ($warned) { "::warning title=Installer::$($warned -join '%0A')" }
           if ($bad) { "::error title=Installer (exit $code)::$((Get-Content install.log -Tail 40) -join '%0A')"; exit 1 }

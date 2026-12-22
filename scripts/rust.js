@@ -37,6 +37,19 @@ function windowProblem() {
   return 'it needs WebKitGTK: sudo apt install libwebkit2gtk-4.1-dev pkg-config (Fedora: webkit2gtk4.1-devel, Arch: webkit2gtk-4.1)';
 }
 
+// build/webview2-com-sys-HASH/out/x64, or build/webview2-com-sys/HASH/out/x64
+// (newer Cargos). The newest, if several versions were built.
+function webviewLoader(built, arch) {
+  const found = [];
+  for (const d of fs.readdirSync(built).filter((n) => n.startsWith('webview2-com-sys'))) {
+    for (const sub of ['.', ...fs.readdirSync(path.join(built, d))]) {
+      const f = path.join(built, d, sub, 'out', arch, 'WebView2Loader.dll');
+      if (fs.existsSync(f)) found.push(f);
+    }
+  }
+  return found.sort((x, y) => fs.statSync(y).mtimeMs - fs.statSync(x).mtimeMs)[0];
+}
+
 function buildWindow() {
   const problem = windowProblem();
   if (problem) { console.log(`The Rust window wasn't built: ${problem}`); return false; }
@@ -45,8 +58,7 @@ function buildWindow() {
     // Microsoft's small loader for WebView2 (it comes with the webview2-com-sys
     // crate) has to be next to the program
     const built = path.join(OUT, 'build');
-    const dll = fs.readdirSync(built).filter((d) => d.startsWith('webview2-com-sys-'))
-      .map((d) => path.join(built, d, 'out', process.arch === 'arm64' ? 'arm64' : 'x64', 'WebView2Loader.dll')).find((f) => fs.existsSync(f));
+    const dll = webviewLoader(built, process.arch === 'arm64' ? 'arm64' : 'x64');
     if (!dll) { console.error('WebView2Loader.dll wasn\'t where the build puts it'); return false; }
     const to = path.join(OUT, 'WebView2Loader.dll');
     // left alone when it's the same: a window that's open has it in use
@@ -72,5 +84,5 @@ function main(what) {
   if (what === 'test') { node('test', 'parity.js'); node('test', 'run-all.js'); if (haveWindow) { run('cargo', cargoArgs('test', 'window')); node('test', 'window-smoke.js'); } }
 }
 
-module.exports = { WINDOW };
+module.exports = { WINDOW, webviewLoader };
 if (require.main === module) main(process.argv[2] || 'build');
