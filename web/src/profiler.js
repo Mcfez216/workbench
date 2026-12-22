@@ -42,7 +42,7 @@ function render() {
   if (!el) return;
   clear(el);
   if (!last) {
-    el.append(h('p', { class: 'pad muted' }, 'The profiler shows where the time goes. It builds your program the way you\'d ship it (optimised, no sanitizers), runs it once and looks where it is about a thousand times a second: a line that\'s often there is a line that takes long. Measure before you make something faster: it\'s rarely the line you\'d guess.'),
+    el.append(h('p', { class: 'pad muted' }, 'The profiler shows where the time goes. It builds your program the way you\'d ship it (optimised, no sanitizers), runs it once and looks where it is about a thousand times a second: a line that\'s often there is a line that takes long. Measure before you make something faster: it\'s rarely the line you\'d guess. In a loop, take the "for" and the lines in it together: the processor sometimes puts a slow step down to the line next to it.'),
       h('div', { class: 'pad' }, h('button', { class: 'btn', type: 'button', onclick: () => runCommand('profile.run') }, 'Run the profiler')));
     return;
   }

@@ -178,11 +178,16 @@ mod here {
                 return samples;
             }
             timeBeginPeriod(1);
+            // it looks for a moment, a thousand times a second: on a busy
+            // computer too
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
             let mut threads: HashMap<u32, (Handle, u64)> = HashMap::new();
             let (begun, mut looked) = (Instant::now(), None::<Instant>);
             while WaitForSingleObject(process, 1) == WAIT_TIMEOUT && samples.stacks.len() < MOST {
-                // new threads and libraries come mostly at the start
-                let often = Duration::from_millis(if begun.elapsed().as_secs() < 1 { 5 } else { 100 });
+                // new threads and libraries come mostly at the start; making
+                // the lists takes a while itself, so not at every look
+                let age = begun.elapsed().as_millis() as u64;
+                let often = Duration::from_millis((age / 4).clamp(5, 100));
                 if looked.is_none_or(|t| t.elapsed() > often) {
                     looked = Some(Instant::now());
                     if modules(pid, &mut samples.modules) {

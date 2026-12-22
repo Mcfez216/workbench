@@ -496,7 +496,10 @@ mod tests {
         assert!(p.samples > FEW && p.cpu_ms > 100.0, "{p:?}");
         let line = |mark: &str| source.lines().position(|l| l.contains(mark)).unwrap() as u32 + 1;
         let lines = &p.files.first().unwrap_or_else(|| panic!("{p:?}")).lines;
-        assert!(lines[&line("SLOW")].own > 60.0, "{p:?}");
+        // the processor may name the instruction after the slow one, and that's
+        // the loop's own: with its `for`, on the line before
+        let own = |n: u32| lines.get(&n).map_or(0.0, |l| l.own);
+        assert!(own(line("SLOW")) + own(line("SLOW") - 1) > 80.0, "{p:?}");
         assert!(lines[&line("CALLS")].all > 80.0, "{p:?}");
         assert!(p.functions[0].name.contains("slow") && p.functions[0].own > 80.0, "{p:?}");
         assert!(p.functions.iter().any(|f| f.name.ends_with("main") && f.all > 80.0), "{p:?}");
