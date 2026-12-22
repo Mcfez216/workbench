@@ -211,6 +211,33 @@ function crashTrace(app) {
     await until('what it started to stop', () => running().length === 0, 10000).catch(() => assert.deepStrictEqual(running(), []));
   });
 
+  if (process.env.UPDATE_ZIP) await step('Check for updates finds a newer one, installs it and opens it again', async () => {
+    // the same download, said to be newer, from a server of our own
+    const zip = fs.readFileSync(process.env.UPDATE_ZIP);
+    const mine = JSON.parse(read(path.join(dir, 'build.json')));
+    const latest = { commit: 'f'.repeat(40), date: mine.date + 60, size: zip.length, sha256: require('crypto').createHash('sha256').update(zip).digest('hex'), changes: [{ commit: 'f'.repeat(40), text: 'A change to test with' }, { commit: mine.commit, text: 'What you have' }] };
+    const server = require('http').createServer((req, res) => res.end(req.url === '/latest.json' ? JSON.stringify(latest) : zip)).listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    const born = fs.statSync(path.join(dir, 'build.json')).birthtimeMs;
+    spawn(program, [], { cwd: dir, stdio: 'ignore', env: { ...process.env, MHDE_UPDATE_URL: `http://127.0.0.1:${server.address().port}` } });
+    const attach = () => until('WebView2 again', async () => {
+      const b = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 5000 }).catch(() => null);
+      const p = b && b.contexts().flatMap((c) => c.pages()).find((x) => x.url().startsWith('http://127.0.0.1'));
+      return p && await p.waitForSelector('.menubar-item', { timeout: 10000 }).then(() => p, () => null);
+    }, 60000);
+    page = await attach();
+    await wait(2000);
+    await page.keyboard.press('Control+Shift+p'); await page.keyboard.type('Check for updates'); await wait(500); await page.keyboard.press('Enter');
+    await page.waitForSelector('.dialog button:has-text("Update now")', { timeout: 60000 });
+    assert.match(await page.locator('.dialog').innerText(), /A change to test with/);
+    assert.doesNotMatch(await page.locator('.dialog').innerText(), /What you have/);
+    await shot('7-update');
+    await page.locator('.dialog button', { hasText: 'Update now' }).click();
+    await until('the new copy', () => { try { return fs.statSync(path.join(dir, 'build.json')).birthtimeMs > born; } catch (e) { return false; } }, 240000);
+    server.close();
+    await until('it to open again', () => running().includes('mhde.exe'), 60000);
+    page = await attach();
+  });
   await step('the Start menu\'s other entry opens it in an Edge window, and stops after it\'s closed', async () => {
     stopAll();
     const nodes = () => ps('Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "bridge.js|index.js|app-window.js|mhde-backend" -and $_.Name -ne "powershell.exe" } | ForEach-Object { $_.Name }').split(/\s+/).filter(Boolean);

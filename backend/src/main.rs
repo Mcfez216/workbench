@@ -9,7 +9,7 @@
 //!
 //! Reading order: `rpc` (messages in and out), `state` (the smallest group of
 //! methods), `files`, `http`, `node`, `parse`, `run`,
-//! `terminal`, `gdb`, `debugger`.
+//! `terminal`, `gdb`, `debugger`, `update`.
 
 mod debugger;
 mod files;
@@ -22,6 +22,7 @@ mod rpc;
 mod run;
 mod state;
 mod terminal;
+mod update;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -103,7 +104,7 @@ async fn run() -> Result<(), String> {
     let mut node = node::Node::start(&o.node, &o.root, windows.clone(), runs.clone(), terminals.clone()).await?;
     let state = Arc::new(state::State::open(paths::data_dir().join("state.json")));
     let debugger = debugger::Debugger::new(windows.clone(), terminals.clone(), node.sender());
-    let app = Arc::new(rpc::App { windows, debugger: debugger.clone(), node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone() });
+    let app = Arc::new(rpc::App { windows, debugger: debugger.clone(), node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone(), update: Arc::new(update::Update::new(&o.root)) });
 
     let server = http::router(app.clone(), o.root.join("web"), origin.clone(), token.clone());
     tokio::spawn(async move { axum::serve(listener, server).await });

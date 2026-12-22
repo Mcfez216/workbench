@@ -39,6 +39,11 @@ foreach ($f in @('backend\target\release\mhde-backend.exe', 'window\target\relea
     Copy-Item (Join-Path $App $f) $to
 }
 
+# What this was made from, for Help -> Check for updates
+$commit, $date = (& git.exe -C $Repo log -1 '--format=%H %ct') -split ' '
+if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'not a git checkout' }
+[IO.File]::WriteAllText((Join-Path $copy 'build.json'), "{`"commit`":`"$commit`",`"date`":$date}`n")
+
 # The licences of the Rust crates inside the two programs
 $env:RUSTUP_HOME = Join-Path $Tools 'rustup'
 $env:CARGO_HOME = Join-Path $Tools 'cargo'

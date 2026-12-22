@@ -126,6 +126,7 @@ function defaults() {
       folders: ['INBOX'],
       fetchCount: 200,
     },
+    updates: { check: true },    // look for a newer MHDE now and then (backend/src/update.rs)
     music: { url: 'https://music.youtube.com/', where: 'auto' },   // where: auto (a Windows window under WSL) | app
   };
 }

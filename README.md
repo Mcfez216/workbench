@@ -272,8 +272,13 @@ with your Windows account: run it, then install with `-Proxy http://localhost:31
 right-click it → *Extract All*, and double-click **`Install on Windows (no WSL).cmd`**
 in the folder that makes. The app comes built, so nothing is compiled; the
 compilers below are still downloaded. Windows may warn that it doesn't know
-the file (it isn't signed): *More info* → *Run anyway*. To update, close MHDE
-and do the same with a newer download.
+the file (it isn't signed): *More info* → *Run anyway*.
+
+**Updates:** a ▲ in the status line says there's a newer MHDE, and *Help → Check
+for updates* shows what changed and installs it: it downloads, checks the file
+against its published SHA-256, closes MHDE, swaps the app and opens it again.
+It looks twice a day at most, by reading one public file on GitHub; *Settings →
+Updates* turns that off. (In a git clone the same menu item runs `git pull`.)
 
 From a copy of this repository, the same file builds the app on your PC instead.
 

@@ -14,6 +14,9 @@
 #   -NoRust             skip Rust (rustup, rustc, cargo, rust-analyzer)
 #   -NoPath             don't add the tools to your user PATH (they're still
 #                       on MHDE's own PATH; other programs won't find them)
+#   -Update             what Help -> Check for updates runs: waits for MHDE to
+#                       close, keeps your choices from last time, asks nothing
+#                       and starts MHDE again
 #   -Uninstall          removes the app, its tools, the shortcuts and the PATH
 #                       entries it added
 #                       (your settings, notes and code stay)
@@ -47,6 +50,7 @@ param(
     [switch]$NoDesktop,
     [switch]$NoRust,
     [switch]$NoPath,
+    [switch]$Update,
     [switch]$Uninstall
 )
 
@@ -72,7 +76,10 @@ $Built = Test-Path -LiteralPath $ReadyMade
 
 function Say([string]$text) { Write-Host ''; Write-Host "==> $text" -ForegroundColor Green }
 function Warn([string]$text) { Write-Host "!!! $text" -ForegroundColor Yellow }
-function Fail([string]$text) { Write-Host ''; Write-Host "XXX $text" -ForegroundColor Red; exit 1 }
+function Fail([string]$text) { Write-Host ''; Write-Host "XXX $text" -ForegroundColor Red
+    if ($Update) { Write-Host ''; Read-Host 'MHDE wasn''t updated; the one you had is still in the Start menu. Press Enter to close this' | Out-Null }
+    exit 1
+}
 function Ask([string]$question) {
     $a = Read-Host "$question [Y/n]"
     return ($a -eq '' -or $a -match '^(y|yes)$')
@@ -166,6 +173,16 @@ Write-Host "$AppName for Windows (no WSL)" -ForegroundColor Cyan
 Write-Host "Everything goes in $Root; no administrator rights needed."
 if ([Environment]::Is64BitOperatingSystem -eq $false -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
     Warn 'This needs 64-bit Windows on an Intel or AMD processor (x64). On ARM, use the WSL version.'
+}
+
+# ------------------------------------------------------------------ an update
+if ($Update) {
+    if (-not (Test-Path -LiteralPath $DesktopLink)) { $NoDesktop = $true }
+    if (-not (Test-Path (Join-Path $Tools 'cargo\bin\rustup.exe'))) { $NoRust = $true }
+    if (-not @((UserPath) -split ';' | Where-Object { $_ -ne '' -and (IsOurs $_) })) { $NoPath = $true }
+    Say 'Waiting for MHDE to close'
+    $until = (Get-Date).AddMinutes(2)
+    while (@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and "$($_.ExecutablePath) $($_.CommandLine)" -like "*$App\*" }) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 500 }
 }
 
 # ------------------------------------------------------------------ the network
@@ -322,6 +339,8 @@ $env:CARGO_HOME = Join-Path $Tools 'cargo'
 $rustupExe = Join-Path $env:CARGO_HOME 'bin\rustup.exe'
 if ($NoRust) {
     Write-Host '(Rust skipped: -NoRust)'
+} elseif ($Update) {
+    Write-Host '(Rust left as it is: "rustup update" in a terminal updates it)'
 } elseif (Test-Path $rustupExe) {
     Say 'Rust (already here: updating)'
     & $rustupExe update stable
@@ -497,10 +516,11 @@ Write-Host ''
 Write-Host "Done. Start $AppName (Windows) from the Start menu or your desktop." -ForegroundColor Cyan
 Write-Host 'Your notes vault can stay in Documents or OneDrive: add it in Guides -> Add a vault.'
 if (-not $NoPath) { Write-Host 'clang++, gcc, gdb, cmake, git and cargo now work in any NEW terminal window (ones already open keep the old PATH).' }
-if ($Built) { Write-Host "To update later: download MHDE-Windows.zip again, extract it, and run 'Install on Windows (no WSL).cmd'." }
+if ($Built) { Write-Host "To update later: download MHDE-Windows.zip again, extract it, and run 'Install on Windows (no WSL).cmd'; or Help -> Check for updates in MHDE." }
 else { Write-Host "To update later: download the new version and run 'Install on Windows (no WSL).cmd' again." }
 if ($HaveWindow) { Write-Host 'If its window has a problem, "MHDE in an Edge window" is in the Start menu too.' }
-if (Ask 'Start it now?') {
+if ($Update -and $Built) { Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $ReadyMade }
+if ($Update -or (Ask 'Start it now?')) {
     if ($HaveWindow) { Start-Process -FilePath $RustWindow -WorkingDirectory $App }
     else { Start-Process -FilePath $node -ArgumentList $edgeArg -WorkingDirectory $App -WindowStyle Minimized }
 }

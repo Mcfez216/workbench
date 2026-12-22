@@ -99,8 +99,13 @@ function loadModules() {
   register('app.info', async () => ({
     version: require('../package.json').version, home: config.HOME,
     configFile: config.CONFIG_FILE, dataDir: config.DATA_DIR, platform: process.platform,
-    distro: require('./distro').info(), appParent: config.APP_PARENT,
+    build: buildInfo(), distro: require('./distro').info(), appParent: config.APP_PARENT,
   }));
+}
+
+// The ready-made download says what it was made from
+function buildInfo() {
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'build.json'), 'utf8')); } catch (e) { return null; }
 }
 
 // One message from a window: run the method, send the answer back

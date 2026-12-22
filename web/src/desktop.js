@@ -11,7 +11,7 @@ export const tell = (message) => window.mhdeWindow.send(message);
 // You closed the window: it waits a few seconds for {do: 'quit'} or, while
 // there's a question on the screen, for as long as you need.
 let asking = false;
-async function closing() {
+async function closing(first) {
   if (asking) return tell({ do: 'asking' });
   if (tabs.anyDirty()) {
     tell({ do: 'asking' });
@@ -27,15 +27,22 @@ async function closing() {
       if (tabs.anyDirty()) return toast('Not everything could be saved, so MHDE is still open', 'error', 7000);
     }
   }
+  if (first) {
+    tell({ do: 'asking' });          // this can take a moment
+    await first();
+  }
   window.dispatchEvent(new Event('mhde-closing'));       // where you were (comfort.js)
   const sent = call('state.set', { key: 'where.lastSeen', value: Date.now() }).catch(() => {});
   await Promise.race([sent, new Promise((r) => setTimeout(r, 1000))]);
   return tell({ do: 'quit' });
 }
 
+// Quit as if you'd closed the window, with something to do once it's certain
+export const quit = (first) => closing(first);
+
 export function initDesktop() {
   if (!inWindow) return;
-  window.mhdeClosing = closing;
+  window.mhdeClosing = () => closing();
   tell({ do: 'here' });
   // while debugging, F11 is Step into
   command('view.fullscreen', 'Full screen on/off', ['F11'], () => tell({ do: 'fullscreen' }));

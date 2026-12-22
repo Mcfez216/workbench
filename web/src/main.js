@@ -37,6 +37,7 @@ import { initNotes } from './notes.js';
 import { initRevise } from './revise.js';
 import { initIrc } from './irc.js';
 import { initMail } from './mail.js';
+import { initUpdates, lookForUpdates } from './update.js';
 import { initDesktop, inWindow } from './desktop.js';
 import { initMusic, setMusicUrl, setMusicWhere } from './music.js';
 import { initSettings, onSettingsSaved } from './settings.js';
@@ -125,7 +126,7 @@ const MENUS = [
     { cmd: 'theme.next' }, { cmd: 'font.bigger' }, { cmd: 'font.smaller' }, { sep: true },
     { cmd: 'view.toolbar' }, { cmd: 'view.sidebar' }, { cmd: 'view.panel' }, { cmd: 'view.files' }, ...(inWindow ? [{ cmd: 'view.fullscreen' }] : []), { sep: true }, { cmd: 'app.settings' },
   ] },
-  { label: 'Help', hot: 'H', items: [{ cmd: 'help.start', label: 'Start screen' }, { cmd: 'help.where' }, { cmd: 'help.welcome' }, { cmd: 'help.keys' }, { cmd: 'app.palette' }, { cmd: 'app.inbox' }, { cmd: 'help.tools' }, { cmd: 'help.reference' }, { cmd: 'help.cppref' }, { cmd: 'help.man' }, { cmd: 'help.about' }] },
+  { label: 'Help', hot: 'H', items: [{ cmd: 'help.start', label: 'Start screen' }, { cmd: 'help.where' }, { cmd: 'help.welcome' }, { cmd: 'help.keys' }, { cmd: 'app.palette' }, { cmd: 'app.inbox' }, { cmd: 'help.tools' }, { cmd: 'help.reference' }, { cmd: 'help.cppref' }, { cmd: 'help.man' }, { sep: true }, { cmd: 'app.update' }, { cmd: 'help.about' }] },
 ];
 
 // The toolbar: the language, then the everyday commands in the order you use them
@@ -331,7 +332,7 @@ async function boot() {
   initDesktop();
   initEditorCommands(); initFiles(); initExercises(); initOutline(); initTerminal(); initBuild(); initTests(); initJudge(); initGit(); initGuides(); initNotes(); initRevise();
   await initIrc(); initMail(); initMusic(); initSettings(); initWelcome(); initPalette(); initNewStuff(); initStart();
-  initComfort(); initProgress(); initMemviz(); initDebugger(); initTracks(); initLibraries(); initCoverage(); initDrills(); initAsmCompare(); initRussian(); initCompare(); initReference(); initSecurity(); initHabits(); appCommands();
+  initComfort(); initProgress(); initMemviz(); initDebugger(); initTracks(); initLibraries(); initCoverage(); initDrills(); initAsmCompare(); initRussian(); initCompare(); initReference(); initSecurity(); initHabits(); initUpdates(); appCommands();
   applyComfort(cfg);
   menubar.build(MENUS);
   toolbar.build(TOOLBAR);
@@ -368,6 +369,8 @@ async function boot() {
   window.addEventListener('cpw-config', (e) => { if (e.detail) { cfg = e.detail; setConfig(cfg); applyComfort(cfg); } });
 
   await restoreSession();
+  // only the ready-made download looks by itself
+  if (appInfo.build) setTimeout(() => lookForUpdates(cfg), 15000);
 }
 
 boot().catch((err) => {

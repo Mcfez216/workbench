@@ -20,7 +20,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
-use crate::{debugger, files, node, run::Runs, state::State, terminal};
+use crate::{debugger, files, node, run::Runs, state::State, terminal, update};
 
 /// A method's answer: JSON, or a sentence to show
 pub type Answer = Result<Box<RawValue>, String>;
@@ -46,6 +46,7 @@ pub struct App {
     pub runs: Arc<Runs>,
     pub terminals: Arc<terminal::Terminals>,
     pub debugger: Arc<debugger::Debugger>,
+    pub update: Arc<update::Update>,
 }
 
 #[derive(Deserialize)]
@@ -77,6 +78,10 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
         m if m.starts_with("dbg.") => {
             let (id, window) = (req.id.get().to_string(), window.clone());
             app.debugger.call(m, &well_formed(params), move |result| window.reply(&id, result));
+        }
+        m if m.starts_with("update.") => {
+            let (method, id, window, update) = (m.to_string(), req.id.get().to_string(), window.clone(), app.update.clone());
+            tokio::spawn(async move { window.reply(&id, update.call(&method).await) });
         }
         // Touches the disk, which can be slow: on a thread of its own, so a
         // big search doesn't hold up typing in a terminal

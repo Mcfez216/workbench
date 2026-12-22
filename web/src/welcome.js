@@ -94,7 +94,7 @@ function openKeys() {
 async function about() {
   const info = await call('app.info');
   const { dialog } = await import('./ui.js');
-  dialog({ title: 'About', body: h('div', {}, h('p', {}, `McFez's HomeBrew Development Environment (MHDE) ${info.version}: C, C++ and Rust`), h('p', {}, 'Made for the CPP-Path vault (and any other vaults you add), from the same parts as the Kernel Path Workbench. GPL-2.0; the VGA font is drawn from the Linux kernel\'s font_8x16.c.'), h('p', { class: 'muted' }, `Settings: ${info.configFile}`)) });
+  dialog({ title: 'About', body: h('div', {}, h('p', {}, `McFez's HomeBrew Development Environment (MHDE) ${info.version}: C, C++ and Rust`), h('p', {}, 'Made for the CPP-Path vault (and any other vaults you add), from the same parts as the Kernel Path Workbench. GPL-2.0; the VGA font is drawn from the Linux kernel\'s font_8x16.c.'), h('p', { class: 'muted' }, `Settings: ${info.configFile}`), info.build ? h('p', { class: 'muted' }, `Made from ${info.build.commit.slice(0, 7)}, ${new Date(info.build.date * 1000).toLocaleDateString()}`) : null) });
 }
 
 export function initWelcome() {
