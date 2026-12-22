@@ -109,7 +109,11 @@ function crashTrace(app) {
   const open = async (file) => {
     // out of the terminal first: there, Ctrl+P is the shell's
     await page.locator('.tab.active').first().click();
-    await page.keyboard.press('Control+p'); await page.keyboard.type(file); await wait(1000); await page.keyboard.press('Enter');
+    await page.keyboard.press('Control+p');
+    await page.waitForSelector('.dialog input');
+    await page.locator('.dialog input').fill(file);
+    await wait(1000);
+    await page.keyboard.press('Enter');
     await page.waitForFunction((f) => document.querySelector('.tab.active')?.innerText.includes(f), file, { timeout: 15000 });
     await page.locator('.tab-page.active .cm-content').click();
   };

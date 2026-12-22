@@ -75,6 +75,12 @@ fn sanitizers() {
     assert_eq!(p[0]["notes"], json!([{ "stage": "freed by thread", "file": "/w/s.cpp", "line": 8, "col": 1, "message": "freed here (in drop)" }]));
     assert_eq!(short("s.cpp:6:9: runtime error: signed integer overflow"), ["/w/s.cpp:6:9 error ubsan UBSan: signed integer overflow"]);
 
+    // Windows, and a user name with a space in it
+    assert_eq!(
+        short("==9==ERROR: AddressSanitizer: heap-use-after-free on address 0x60 at pc 0x55\r\n    #0 0x7ff6 in main C:\\Users\\Jo Bloggs\\s.cpp:9:12\r\n==9==ABORTING"),
+        ["C:/Users/Jo Bloggs/s.cpp:9:12 error asan ASan: heap-use-after-free (in main)"]
+    );
+
     let p = parse(
         "WARNING: ThreadSanitizer: data race (pid=1)\n  Write of size 4 at 0x5f by thread T2:\n    #0 work() /w/r.cpp:7 (r+0x13)\n\
          \x20 Previous write of size 4 at 0x5f by thread T1:\n    #0 work() /w/r.cpp:8 (r+0x13)\n  Location is global 'count' of size 4\nSUMMARY: ThreadSanitizer: x",

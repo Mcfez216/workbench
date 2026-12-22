@@ -31,7 +31,7 @@ const CMAKE_PLAIN = /^CMake (Error|Warning)(?: \(dev\))?:\s*(.*)$/;
 const CATCH = /^(.+?):(\d+): FAILED:\s*$/;
 const SAN_ERR = /==\d+==\s*ERROR: (AddressSanitizer|LeakSanitizer|ThreadSanitizer|MemorySanitizer):\s*(.*)$/;
 const LEAK = /^(Direct|Indirect) leak of (\d+) byte\(s\) in (\d+) object\(s\) allocated from:/;
-const FRAME = /^\s*#(\d+) 0x[0-9a-f]+ in (.+?) (\/[^\s:]+):(\d+)(?::(\d+))?\s*$/;
+const FRAME = /^\s*#(\d+) 0x[0-9a-f]+ in (.+?) (\/[^\s:]+|[A-Za-z]:[\\/][^:]+):(\d+)(?::(\d+))?\s*$/;   // or C:\...
 // ThreadSanitizer: "WARNING: ThreadSanitizer: data race (pid=1)", frames
 // without addresses ("#0 operator() /path/race.cpp:7 (prog+0x13e4)"), and
 // two accesses: the one that raced, then "Previous write ... by thread T1"

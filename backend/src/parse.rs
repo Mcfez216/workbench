@@ -179,7 +179,7 @@ patterns! {
     SAN_SECTION = r"^(freed by thread|previously allocated by thread|allocated by thread)";
     SAN_ABORT = r"^==\d+==ABORTING";
     LEAK = r"^(Direct|Indirect) leak of (\d+) byte\(s\) in (\d+) object\(s\) allocated from:";
-    FRAME = r"^\s*#(\d+) 0x[0-9a-f]+ in (.+?) (/[^\s:]+):(\d+)(?::(\d+))?\s*$";
+    FRAME = r"^\s*#(\d+) 0x[0-9a-f]+ in (.+?) (/[^\s:]+|[A-Za-z]:[\\/][^:]+):(\d+)(?::(\d+))?\s*$"; // or C:\...
     UBSAN = r"^(.+?):(\d+):(\d+): runtime error: (.*)$";
     RUNTIME_FILE = r"/_deps/|sanitizer_common|asan_|ubsan_|lsan_";
 

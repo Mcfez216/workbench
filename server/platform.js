@@ -96,7 +96,11 @@ function shell() {
 }
 // What a new terminal runs
 function terminalShell() {
-  if (WIN) { const sh = which('sh'); return sh ? [sh, '-l'] : ['powershell.exe', '-NoLogo']; }
+  if (WIN) {
+    const sh = which('sh');
+    // not -l: as a login shell w64devkit's goes to your home folder, wherever it was opened
+    return sh ? [sh, /w64devkit/i.test(sh) ? '-i' : '-l'] : ['powershell.exe', '-NoLogo'];
+  }
   return [shell(), '-l'];
 }
 
