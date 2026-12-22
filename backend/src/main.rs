@@ -9,10 +9,11 @@
 //!
 //! Reading order: `rpc` (messages in and out), `state` (the smallest group of
 //! methods), `config`, `files`, `guides`, `git`, `http`, `node`, `parse`,
-//! `run`, `terminal`, `gdb`, `debugger`, `lsp`, `update`. `system` knows how
+//! `run`, `build`, `terminal`, `gdb`, `debugger`, `lsp`, `update`. `system` knows how
 //! Linux, OpenBSD and Windows differ.
 
 mod about;
+mod build;
 mod config;
 mod debugger;
 mod files;
@@ -20,6 +21,7 @@ mod gdb;
 mod git;
 mod guides;
 mod http;
+mod learn;
 mod lsp;
 mod node;
 mod parse;
@@ -96,7 +98,7 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), String> {
     let o = options()?;
-    system::setup_windows_path();
+    system::setup_path();
     // before the Node half starts: it reads the same file
     let config = Arc::new(config::Config::load(&o.root));
 
@@ -113,9 +115,10 @@ async fn run() -> Result<(), String> {
     let terminals = terminal::Terminals::new(windows.clone());
     let mut node = node::Node::start(&o.node, &o.root, windows.clone(), runs.clone(), terminals.clone()).await?;
     let state = Arc::new(state::State::open(paths::data_dir().join("state.json")));
-    let debugger = debugger::Debugger::new(windows.clone(), terminals.clone(), node.sender());
+    let builder = build::Builder::new(config.clone(), windows.clone(), runs.clone(), terminals.clone());
+    let debugger = debugger::Debugger::new(windows.clone(), terminals.clone(), builder.clone());
     let lsp = lsp::Servers::new(windows.clone(), config.clone());
-    let app = Arc::new(rpc::App { windows, debugger: debugger.clone(), node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone(), update: Arc::new(update::Update::new(&o.root)),
+    let app = Arc::new(rpc::App { windows, learn: Arc::new(learn::Learn::new(builder.clone())), builder, debugger: debugger.clone(), node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone(), update: Arc::new(update::Update::new(&o.root)),
         guides: Arc::new(guides::Guides::new(config.clone())), lsp: lsp.clone(), config, root: o.root.clone() });
 
     let server = http::router(app.clone(), o.root.join("web"), origin.clone(), token.clone());

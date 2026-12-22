@@ -924,7 +924,7 @@ async function test(name, fn) {
       assert.strictEqual(tr.summary.failed, 0);
       const tg = await call('cmake.targets', { root: root.root });
       assert.deepStrictEqual(tg.targets.map((t) => t.name), ['build/hello_make']);
-      const d = await call('cmake.debug', { file: r.main, prepare: true });
+      const d = await call('cmake.debug', { file: r.main });
       assert.ok(d.ok && d.exe === exe, JSON.stringify(d).slice(0, 300));
       // a compile error lands in Problems
       fs.appendFileSync(r.main, '\nint broken( { \n');

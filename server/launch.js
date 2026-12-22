@@ -13,10 +13,9 @@ const RUST = process.env.MHDE_BACKEND === 'rust';
 function binary() {
   if (process.env.MHDE_BACKEND_BIN) return process.env.MHDE_BACKEND_BIN;
   const file = process.platform === 'win32' ? 'mhde-backend.exe' : 'mhde-backend';
-  for (const kind of ['release', 'debug']) {
-    const p = path.join(ROOT, 'backend', 'target', kind, file);
-    if (fs.existsSync(p)) return p;
-  }
+  // the one built last, so that you never run (or test) an old one
+  const built = ['release', 'debug'].map((kind) => path.join(ROOT, 'backend', 'target', kind, file)).filter((p) => fs.existsSync(p));
+  if (built.length) return built.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
   throw new Error('The Rust backend isn\'t built yet: run "npm run rust build"');
 }
 

@@ -60,6 +60,31 @@ pub fn default_compilers() -> (&'static str, &'static str) {
     if NAME.ends_with("bsd") || windows() { ("clang++", "clang") } else { ("g++", "gcc") }
 }
 
+/// gdb, or OpenBSD's packaged one
+pub fn gdb() -> String {
+    if which("gdb").is_none() && which("egdb").is_some() { "egdb".into() } else { "gdb".into() }
+}
+
+/// A shell to run a command in: yours, or bash, or sh. On Windows w64devkit's
+/// sh, so that the same little scripts work there.
+pub fn shell() -> String {
+    if windows() {
+        return which("sh").map_or_else(|| set("COMSPEC").unwrap_or("cmd.exe".into()), |p| text(&p));
+    }
+    set("SHELL").unwrap_or_else(|| if Path::new("/bin/bash").exists() { "/bin/bash" } else { "/bin/sh" }.into())
+}
+
+/// What a new terminal runs
+pub fn terminal_shell() -> Vec<String> {
+    match which("sh") {
+        // not -l: as a login shell w64devkit's goes to your home folder,
+        // wherever it was opened
+        Some(sh) if windows() => vec![text(&sh), if text(&sh).to_lowercase().contains("w64devkit") { "-i" } else { "-l" }.into()],
+        None if windows() => vec!["powershell.exe".into(), "-NoLogo".into()],
+        _ => vec![shell(), "-l".into()],
+    }
+}
+
 // ---- which distribution -----------------------------------------------------
 
 /// /etc/os-release: NAME="Ubuntu" and so on
@@ -290,15 +315,37 @@ pub fn find_folder_with(marker: &str, not_in: &Path) -> Option<PathBuf> {
 
 // ---- Windows' own toolchain -------------------------------------------------
 
+/// Windows: where the installer puts the compilers, and "Install it" your
+/// own programs
+pub fn tools_dir() -> PathBuf {
+    let var = |k| env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let local = || var("LOCALAPPDATA").unwrap_or_else(|| home().join("AppData").join("Local"));
+    var("CPW_TOOLS").unwrap_or_else(|| local().join("CppPathWorkbenchNative").join("tools"))
+}
+
+/// Everything this program starts finds its tools through this PATH
+pub fn setup_path() {
+    setup_windows_path();
+    // rustup's programs, which a desktop launcher's PATH usually lacks
+    let cargo = env::var_os("CARGO_HOME").filter(|v| !v.is_empty()).map(|h| PathBuf::from(h).join("bin"));
+    let old = env::var_os("PATH").unwrap_or_default();
+    let known: Vec<PathBuf> = env::split_paths(&old).collect();
+    let more = cargo.into_iter().chain([home().join(".cargo").join("bin")]).filter(|d| d.is_dir() && !known.contains(d));
+    if let Ok(new) = env::join_paths(more.chain(known.iter().cloned())) {
+        // SAFETY: called at the start of main, before another thread could be
+        // reading the environment
+        unsafe { env::set_var("PATH", new) };
+    }
+}
+
 /// Windows: the installer's compilers and tools go first on PATH, before any
-/// others you have. Everything this program starts gets it from here.
-pub fn setup_windows_path() {
+/// others you have
+fn setup_windows_path() {
     if !cfg!(windows) {
         return;
     }
     let var = |k| env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let local = || var("LOCALAPPDATA").unwrap_or_else(|| home().join("AppData").join("Local"));
-    let tools = var("CPW_TOOLS").unwrap_or_else(|| local().join("CppPathWorkbenchNative").join("tools"));
+    let tools = tools_dir();
     // llvm-mingw first, so clang's own tools win; its x86_64-w64-mingw32\bin
     // has the AddressSanitizer DLL that programs load
     let ours = [r"llvm-mingw\bin", r"llvm-mingw\x86_64-w64-mingw32\bin", r"w64devkit\bin", r"cmake\bin", "ninja", r"mingit\cmd", r"mingit\usr\bin", "node", r"cargo\bin", "mybin"];
@@ -308,8 +355,7 @@ pub fn setup_windows_path() {
     let known: Vec<String> = ours.iter().map(|d| same(d)).collect();
     let old = env::var_os("PATH").unwrap_or_default();
     let others = env::split_paths(&old).filter(|d| !d.as_os_str().is_empty() && !known.contains(&same(d)));
-    // SAFETY: called at the start of main, before another thread could be
-    // reading the environment
+    // SAFETY: as in setup_path
     unsafe {
         if let Ok(new) = env::join_paths(ours.iter().cloned().chain(others)) {
             env::set_var("PATH", new);

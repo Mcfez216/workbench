@@ -62,21 +62,22 @@ async function stream({ cmd, args, cwd, title, env, source, input, quiet, onLine
 
   const runId = String(nextRun++);
   const parser = new OutputParser(cwd, { source });
-  let partial = '', output = '', full = false;
+  const partial = { out: '', err: '' };
+  let output = '', full = false;
   if (!quiet) api.broadcast('build.start', { runId, title, command: [cmd, ...args].join(' '), cwd });
   const show = (text) => { output += text; if (!quiet) api.broadcast('build.output', { runId, text }); };
-  const onText = (text) => {
+  const onText = (which, text) => {
     if (output.length < MAX_TEXT) show(text);
     else if (!full) { full = true; show('\n[a lot of output: the rest isn\'t shown]\n'); }
-    const lines = (partial + text).split('\n');
-    partial = lines.pop();
+    const lines = (partial[which] + text).split('\n');
+    partial[which] = lines.pop();
     for (const line of lines) { parser.line(line); if (onLine) onLine(line); }
-    if (partial.length > MB) { parser.line(partial); partial = ''; }
+    if (partial[which].length > MB) { parser.line(partial[which]); partial[which] = ''; }
   };
-  const r = await execute(runId, { cmd, args, cwd, env, input, timeoutMs }, (_, text) => onText(text),
+  const r = await execute(runId, { cmd, args, cwd, env, input, timeoutMs }, onText,
     () => show(`\n[stopped after ${Math.round(timeoutMs / 1000)} s: an endless loop?]\n`));
   if (r.error) show(`\n${cmd}: ${r.error.code === 'ENOENT' ? `not installed (${hint})` : r.error.message}\n`);
-  if (partial) { parser.line(partial); if (onLine) onLine(partial); }
+  for (const last of [partial.out, partial.err]) if (last) { parser.line(last); if (onLine) onLine(last); }
   const code = r.error ? 127 : r.signal ? 128 + (os.constants.signals[r.signal] || 0) : r.code;
   const result = { runId, code, problems: parser.problems, title };
   if (!quiet) api.broadcast('build.done', result);

@@ -1,7 +1,6 @@
 //! The visual debugger: `dbg.*`. Breakpoints, stepping, the variables and the
 //! call stack at each stop, and watches, for C, C++ and Rust. [`crate::gdb`]
-//! does the talking; the Node half builds the program and says how to debug it
-//! (`dbg.prepare`, in server/debugger.js).
+//! does the talking; [`crate::build`] builds the program and says how to start it.
 //!
 //! The program's own input and output go to a terminal tab, so `std::cin`
 //! works while you debug. (On Windows it gets a console window instead.) A
@@ -21,12 +20,13 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::unbounded_channel;
 
+use crate::build::{Builder, Ready};
 use crate::gdb::{Gdb, News};
-use crate::node;
+use crate::paths::text;
 use crate::rpc::{Answer, Windows, answer};
 use crate::terminal::Terminals;
 
@@ -36,7 +36,7 @@ const NOTHING_TO_RETURN_TO: &str = "This is main: there's nothing to return to. 
 pub struct Debugger {
     windows: Arc<Windows>,
     terminals: Arc<Terminals>,
-    node: node::Sender,
+    builder: Arc<Builder>,
     /// Held from Start until the program runs: a second Start waits its turn
     starting: tokio::sync::Mutex<()>,
     desk: Mutex<Desk>,
@@ -142,29 +142,18 @@ enum Evaluated {
     Error(String),
 }
 
-/// Node's answer to `dbg.prepare`
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Prepared {
-    exe: String,
-    cwd: String,
-    gdb: String,
-    main_break: String,
-    /// Anything else gdb should be told first
-    #[serde(default)]
-    gdb_commands: Vec<String>,
-    target: String,
-    lang: String,
-    #[serde(default)]
-    problems: Value,
-    /// The environment, as JSON in a string: on Windows, answers from Node
-    /// have their backslashes turned, and PATH should keep them
-    env: String,
+/// On Windows AddressSanitizer runs on access violations: it makes its memory
+/// as it's touched, from the first moment. gdb would stop at each one, so in a
+/// program that has it (a CMake project's Debug build) they go to
+/// AddressSanitizer, which reports the real ones itself.
+fn asan_commands(exe: &Path) -> &'static [&'static str] {
+    let has_it = || std::fs::read(exe).is_ok_and(|b| b.windows(24).any(|w| w == b"libclang_rt.asan_dynamic"));
+    if cfg!(windows) && has_it() { &["handle SIGSEGV nostop noprint pass"] } else { &[] }
 }
 
 impl Debugger {
-    pub fn new(windows: Arc<Windows>, terminals: Arc<Terminals>, node: node::Sender) -> Arc<Self> {
-        Arc::new(Debugger { windows, terminals, node, starting: Default::default(), desk: Mutex::default() })
+    pub fn new(windows: Arc<Windows>, terminals: Arc<Terminals>, builder: Arc<Builder>) -> Arc<Self> {
+        Arc::new(Debugger { windows, terminals, builder, starting: Default::default(), desk: Mutex::default() })
     }
 
     /// A `dbg.` method
@@ -272,13 +261,11 @@ impl Debugger {
         }
 
         // Build it
-        let ready = self.node.ask("dbg.prepare", &p.to_string()).await?;
-        let ready: Value = serde_json::from_str(ready.get()).map_err(|e| e.to_string())?;
-        if ready["ok"] != true {
-            return Ok(ready);
-        }
-        let ready: Prepared = serde_json::from_value(ready).map_err(|e| format!("dbg.prepare: {e}"))?;
-        let mut env: BTreeMap<String, String> = serde_json::from_str(&ready.env).map_err(|e| format!("dbg.prepare: {e}"))?;
+        let ready = match self.builder.prepare(&serde_json::from_value(p.clone()).map_err(|e| format!("dbg.start: {e}"))?).await? {
+            Ok(ready) => ready,
+            Err(answer) => return Ok(answer),
+        };
+        let mut env: BTreeMap<String, String> = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
 
         // A terminal for the program
         let (mut terminal, mut tty) = (None, None);
@@ -306,17 +293,17 @@ impl Debugger {
             self.end(&s, &format!("The debugger couldn't start: {e}"), None);
             return Ok(cannot(e));
         }
-        let problems = if ready.problems.is_array() { ready.problems } else { json!([]) };
+        let problems = if ready.build["problems"].is_array() { ready.build["problems"].clone() } else { json!([]) };
         Ok(json!({ "ok": true, "target": ready.target, "terminal": terminal, "code": 0, "problems": problems }))
     }
 
     /// Start gdb, and make this the session
-    fn session_with(self: &Arc<Self>, ready: &Prepared, env: &BTreeMap<String, String>, terminal: Option<String>) -> Result<Arc<Session>, String> {
+    fn session_with(self: &Arc<Self>, ready: &Ready, env: &BTreeMap<String, String>, terminal: Option<String>) -> Result<Arc<Session>, String> {
         let live = Arc::new(Mutex::new(Live::default()));
         let (stops, mut stopped) = unbounded_channel::<Option<Value>>();
         // gdb's messages are only for the windows while this is the session
         let current = Arc::new(AtomicBool::new(true));
-        let gdb = Gdb::start(&ready.gdb, &ready.cwd, env, {
+        let gdb = Gdb::start(&ready.gdb, &text(&ready.cwd), env, {
             let (live, windows, current) = (live.clone(), self.windows.clone(), current.clone());
             move |news| {
                 if !current.load(Relaxed) {
@@ -355,7 +342,7 @@ impl Debugger {
         Ok(s)
     }
 
-    async fn run(&self, s: &Arc<Session>, ready: &Prepared, args: &str, tty: Option<String>) -> Result<(), String> {
+    async fn run(&self, s: &Arc<Session>, ready: &Ready, args: &str, tty: Option<String>) -> Result<(), String> {
         let mut talk = s.talk.lock().await;
         let gdb = &s.gdb;
         // without mi-async, gdb doesn't listen while the program runs, and Pause does nothing
@@ -364,7 +351,7 @@ impl Debugger {
         for setting in ["pagination off", "confirm off", "print elements 64", "print repeats 10"] {
             gdb.ask(&format!("-gdb-set {setting}")).await?;
         }
-        gdb.ask(&format!("-file-exec-and-symbols {}", quoted(&slashes(&ready.exe)))).await?;
+        gdb.ask(&format!("-file-exec-and-symbols {}", quoted(&slashes(&text(&ready.exe))))).await?;
         if !args.is_empty() {
             gdb.ask(&format!("-exec-arguments {args}")).await?;
         }
@@ -374,7 +361,7 @@ impl Debugger {
         if cfg!(windows) {
             let _ = gdb.ask("-gdb-set new-console on").await;
         }
-        for command in ready.gdb_commands.iter().map(String::as_str).chain(skips(&ready.lang).iter().copied()) {
+        for command in asan_commands(&ready.exe).iter().chain(skips(ready.lang)).copied() {
             let _ = gdb.ask(&format!("-interpreter-exec console {}", quoted(command))).await;
         }
         let files: Vec<String> = self.desk.lock().unwrap().breakpoints.keys().cloned().collect();

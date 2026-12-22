@@ -240,7 +240,10 @@ function crashTrace(app) {
     assert.doesNotMatch(await page.locator('.dialog').innerText(), /What you have/);
     await shot('7-update');
     await page.locator('.dialog button', { hasText: 'Update now' }).click();
-    await until('the new copy', () => { try { return fs.statSync(path.join(dir, 'build.json')).birthtimeMs > born; } catch (e) { return false; } }, 240000);
+    await until('the new copy', () => { try { return fs.statSync(path.join(dir, 'build.json')).birthtimeMs > born; } catch (e) { return false; } }, 240000).catch(async (e) => {
+      const log = read(path.join(dir, '..', 'update.log'));
+      throw new Error(`${e.message}; windows: ${windows()}; running: ${running()}; update.log: ${log ? log.slice(-1500) : '(none)'}`);
+    });
     server.close();
     await until('it to open again', () => running().includes('mhde.exe'), 60000);
     page = await attach();

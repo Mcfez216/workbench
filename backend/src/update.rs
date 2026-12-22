@@ -21,6 +21,9 @@ use crate::rpc::{Answer, answer};
 
 pub const PAGE: &str = "https://github.com/mcfez216/workbench/releases/tag/windows-build";
 
+#[cfg(windows)]
+const NO_CONSOLE: u32 = 0x0800_0000;
+
 pub struct Update {
     root: PathBuf,
 }
@@ -84,7 +87,7 @@ impl Update {
             ("update.check", _) => answer(json!({ "kind": kind, "available": false, "page": PAGE })),
             ("update.get", "ready") => self.script("-Get").await.and_then(|_| answer(json!({ "ok": true }))),
             // the page closes the app next: the installer is waiting for that
-            ("update.install", "ready") => self.script("-Install").await.and_then(|_| answer(json!({ "ok": true }))),
+            ("update.install", "ready") => self.install().await.and_then(|_| answer(json!({ "ok": true }))),
             ("update.get", "git") => {
                 self.git(&["pull", "--ff-only", "--quiet"]).await?;
                 answer(json!({ "ok": true, "restart": true }))
@@ -122,16 +125,35 @@ impl Update {
     }
 
     async fn script(&self, what: &str) -> Result<String, String> {
+        output(self.powershell(what), "PowerShell").await
+    }
+
+    fn powershell(&self, what: &str) -> Command {
         let mut cmd = Command::new("powershell.exe");
         cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(self.root.join("windows").join("Update.ps1")).arg(what);
-        output(cmd, "PowerShell").await
+        #[cfg(windows)]
+        cmd.creation_flags(NO_CONSOLE);
+        cmd
+    }
+
+    /// Starts the installer. Its output isn't read: the installer's own window
+    /// would keep hold of a pipe, so waiting for the end of one is waiting for
+    /// the installer, which is itself waiting for MHDE to close.
+    async fn install(&self) -> Result<(), String> {
+        let null = std::process::Stdio::null;
+        let status = self.powershell("-Install").stdin(null()).stdout(null()).stderr(null()).status().await;
+        match status {
+            Ok(s) if s.success() => Ok(()),
+            Ok(s) => Err(format!("The installer didn't start ({s}). Download it yourself from {PAGE}")),
+            Err(e) => Err(format!("PowerShell didn't start: {e}")),
+        }
     }
 }
 
 /// What it printed, or what went wrong in its own words
 async fn output(mut cmd: Command, name: &str) -> Result<String, String> {
     #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000); // no console
+    cmd.creation_flags(NO_CONSOLE);
     let out = cmd.stdin(std::process::Stdio::null()).kill_on_drop(true).output().await.map_err(|e| format!("{name} didn't start: {e}"))?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());

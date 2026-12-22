@@ -22,7 +22,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
-use crate::{about, config, debugger, files, git, guides, lsp, node, run::Runs, state::State, terminal, update};
+use crate::{about, build, config, learn, debugger, files, git, guides, lsp, node, run::Runs, state::State, terminal, update};
 
 /// A method's answer: JSON, or a sentence to show
 pub type Answer = Result<Box<RawValue>, String>;
@@ -47,6 +47,8 @@ pub struct App {
     pub state: Arc<State>,
     pub runs: Arc<Runs>,
     pub terminals: Arc<terminal::Terminals>,
+    pub builder: Arc<build::Builder>,
+    pub learn: Arc<learn::Learn>,
     pub debugger: Arc<debugger::Debugger>,
     pub update: Arc<update::Update>,
     pub config: Arc<config::Config>,
@@ -128,6 +130,15 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
                 app.node.ask("config.reload", "{}").await?;
                 answer(saved)
             }));
+        }
+        // As long as a build takes
+        m if build::METHODS.contains(&m) => {
+            let (method, params, builder) = (m.to_string(), well_formed(params), app.builder.clone());
+            later(Box::pin(async move { builder.call(&method, &params).await }));
+        }
+        m if learn::Learn::answers(m) => {
+            let (method, params, learn) = (m.to_string(), well_formed(params), app.learn.clone());
+            later(Box::pin(async move { learn.call(&method, &params).await }));
         }
         m if m.starts_with("git.") => {
             let (method, params) = (m.to_string(), well_formed(params));

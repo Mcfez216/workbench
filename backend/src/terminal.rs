@@ -17,6 +17,7 @@ use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -54,12 +55,20 @@ pub struct Open {
     cwd: String,
     title: String,
     argv: Vec<String>,
-    rows: f64,
-    cols: f64,
-    env: BTreeMap<String, String>,
+    pub rows: f64,
+    pub cols: f64,
+    /// All of the environment
+    pub env: BTreeMap<String, String>,
     /// Look for sanitizer reports and panics in what it prints
-    watch: bool,
-    want_tty: bool,
+    pub watch: bool,
+    pub want_tty: bool,
+}
+
+impl Open {
+    pub fn new(cwd: &Path, title: String, argv: Vec<String>) -> Self {
+        let env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
+        Open { cwd: crate::paths::text(cwd), title, argv, rows: 24.0, cols: 80.0, env, watch: false, want_tty: false }
+    }
 }
 
 #[derive(Serialize)]
@@ -217,8 +226,7 @@ impl Terminals {
     pub fn open_for_program(self: &Arc<Self>, title: String, env: BTreeMap<String, String>) -> (String, Option<String>) {
         let script = r#"printf "(The program you are debugging reads and writes here.)\n"; exec sleep 2147483647"#;
         let argv = ["/bin/sh", "-c", script].map(String::from).to_vec();
-        let cwd = crate::paths::text(&crate::paths::home());
-        let o = self.open(Open { cwd, title, argv, rows: 24.0, cols: 80.0, env, watch: false, want_tty: true });
+        let o = self.open(Open { env, want_tty: true, ..Open::new(&crate::paths::home(), title, argv) });
         (o.id, o.tty.and_then(|t| t.as_str().map(String::from)))
     }
 

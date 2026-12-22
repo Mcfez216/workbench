@@ -78,6 +78,11 @@ impl Config {
         self.now.lock().unwrap().clone()
     }
 
+    /// One setting: `text("/build/compiler")`, or "" if it isn't text
+    pub fn text(&self, pointer: &str) -> String {
+        self.now.lock().unwrap().pointer(pointer).and_then(Value::as_str).unwrap_or_default().to_string()
+    }
+
     /// The vaults in Settings, in order
     pub fn vaults(&self) -> Vec<Vault> {
         let now = self.now.lock().unwrap();

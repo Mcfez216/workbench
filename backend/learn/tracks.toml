@@ -1,0 +1,1626 @@
+# "Build a real thing": programs you run and use, built a milestone at a
+# time, in C, C++ or Rust. The tests are the same for every language: they
+# run your program the way a person would (arguments, typed input, files in
+# the folder) and check what it prints, its exit code and the files it
+# leaves. Each test runs in a fresh, empty folder with the files it lists.
+#
+# A test: { name, files: { 'a.txt': '...' }, run: [ { args, stdin, out, code,
+#   err (true: something on stderr), errHas (text stderr must contain),
+#   outHas } ], after: { 'file': 'content it must have at the end' } }
+# out is compared like a judge: trailing spaces and the last newline don't
+# matter. code defaults to 0.
+#
+# Hints are per language ("all": for each). after: false means the file must be
+# gone. A long text is a list of pieces: { repeat = "...", times = n }, where {i}
+# counts from 0, {i%10} is its last digit, and {5000-i} counts down.
+
+# ======================================================================
+[[track]]
+id = "count"
+name = "count"
+title = "count: your own word counter"
+blurb = "A command-line tool like Unix wc: lines, words and bytes, from typed input or from files, with options and proper errors."
+skills = ["reading input", "command-line arguments", "files", "exit codes"]
+
+[[track.milestones]]
+title = "Count the lines"
+brief = "`count -l` reads everything typed on standard input (until the end of input) and prints how many lines there were: the number of newline characters. (The other options come later; for now, `-l` is the only one.) Try it in the terminal: `echo hi | ./count -l`, or run it and type, then press Ctrl+D (Ctrl+Z then Enter on Windows)."
+
+[track.milestones.hints]
+c = [
+  "Read one character at a time: `int ch; while ((ch = getchar()) != EOF) { ... }`. `ch` is an int, not a char, so EOF fits.",
+  '''Count the `'\n'` characters. Print with `printf("%ld\n", lines);`''',
+]
+cpp = [
+  "`char ch; while (std::cin.get(ch)) { ... }` reads every character, spaces and newlines included.",
+  '''Count the `'\n'` characters, then `std::cout << lines << '\n';`''',
+]
+rust = [
+  "Read everything at once: `let mut text = Vec::new(); std::io::stdin().read_to_end(&mut text)?;` (with `use std::io::Read;`). Bytes, so any input works.",
+  '''`text.iter().filter(|&&b| b == b'\n').count()`''',
+]
+
+[[track.milestones.tests]]
+name = "three lines"
+
+[[track.milestones.tests.run]]
+args = ["-l"]
+stdin = "one\ntwo\nthree\n"
+out = "3"
+
+[[track.milestones.tests]]
+name = "nothing typed"
+
+[[track.milestones.tests.run]]
+args = ["-l"]
+stdin = ""
+out = "0"
+
+[[track.milestones.tests]]
+name = "a last line with no newline isn't counted (like wc)"
+
+[[track.milestones.tests.run]]
+args = ["-l"]
+stdin = "a\nb"
+out = "1"
+
+[[track.milestones.tests]]
+name = "empty lines count"
+
+[[track.milestones.tests.run]]
+args = ["-l"]
+stdin = "\n\n\n\n"
+out = "4"
+
+[[track.milestones]]
+title = "Words and bytes"
+brief = '''With no options, print three numbers, separated by one space: lines, words and bytes. A word is a run of characters that aren't whitespace (space, tab, newline, carriage return). Bytes, not letters: `é` is two bytes in UTF-8. `hello world\nbye\n` gives `2 3 16`.'''
+
+[track.milestones.hints]
+c = [
+  "Keep a flag `in_word`. At each character: if it's whitespace (`isspace(ch)`, from <ctype.h>), `in_word = 0`; otherwise, if `!in_word`, it starts a word: count it and set `in_word = 1`.",
+  "Every character read is one byte: count them all.",
+]
+cpp = [
+  "The same idea as C: a bool `inWord`, and `std::isspace(static_cast<unsigned char>(ch))`. The cast matters: a negative char is undefined behaviour in isspace.",
+]
+rust = [
+  "`text.len()` is the bytes. For words: `text.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).count()`",
+]
+
+[[track.milestones.tests]]
+name = "two lines, three words"
+
+[[track.milestones.tests.run]]
+stdin = "hello world\nbye\n"
+out = "2 3 16"
+
+[[track.milestones.tests]]
+name = "nothing"
+
+[[track.milestones.tests.run]]
+stdin = ""
+out = "0 0 0"
+
+[[track.milestones.tests]]
+name = "runs of spaces and tabs are one gap"
+
+[[track.milestones.tests.run]]
+stdin = "  a \t b  \n"
+out = "1 2 10"
+
+[[track.milestones.tests]]
+name = "bytes, not letters"
+
+[[track.milestones.tests.run]]
+stdin = "café\n"
+out = "1 1 6"
+
+[[track.milestones]]
+title = "Files"
+brief = "The arguments are file names. Print one line per file: the three numbers, then the file name. With more than one file, finish with a `total` line. With no arguments, read standard input as before (no name printed)."
+
+[track.milestones.hints]
+c = [
+  'Move the counting into a function that takes a `FILE *` and fills in three counts. Call it with `stdin`, or with each file from `fopen(argv[i], "rb")`. Close each file.',
+]
+cpp = [
+  "A function that takes `std::istream&` works for `std::cin` and for a `std::ifstream` alike. Open with `std::ifstream in(name, std::ios::binary);`",
+]
+rust = [
+  "`std::fs::read(name)` gives a file's bytes, the same `Vec<u8>` as stdin. Arguments: `std::env::args().skip(1)`.",
+]
+
+[[track.milestones.tests]]
+name = "one file"
+
+[[track.milestones.tests.run]]
+args = ["notes.txt"]
+out = "2 4 18 notes.txt"
+
+[track.milestones.tests.files]
+"notes.txt" = "buy milk\ncall Sam\n"
+
+[[track.milestones.tests]]
+name = "two files and a total"
+
+[[track.milestones.tests.run]]
+args = ["a.txt", "b.txt"]
+out = "1 1 2 a.txt\n2 2 4 b.txt\n3 3 6 total"
+
+[track.milestones.tests.files]
+"a.txt" = "x\n"
+"b.txt" = "y\nz\n"
+
+[[track.milestones.tests]]
+name = "no files: standard input"
+
+[[track.milestones.tests.run]]
+stdin = "one two\n"
+out = "1 2 8"
+
+[[track.milestones]]
+title = "Options"
+brief = "Options choose which numbers to show: `-l` lines, `-w` words, `-c` bytes. They can be combined (`-l -w`, or `-lw`) and come before the files. The numbers always come in the order lines, words, bytes. No option means all three. An unknown option prints `count: unknown option -x` on standard error and exits with code 2."
+
+[track.milestones.hints]
+c = [
+  "Loop over `argv` while `argv[i][0] == '-'`: look at each letter after the dash. Keep three flags. Print a number only if its flag is set (or no flags at all).",
+  '`fprintf(stderr, "count: unknown option -%c\n", c); return 2;`',
+]
+cpp = [
+  "`std::string_view a = argv[i]; if (a.size() > 1 && a[0] == '-')`: then each letter of `a.substr(1)`.",
+  '''`std::cerr << "count: unknown option -" << c << '\n'; return 2;`''',
+]
+rust = [
+  "Collect the args into a `Vec<String>`. While the first starts with `-`, take its letters with `.chars().skip(1)`.",
+  '`eprintln!("count: unknown option -{c}"); std::process::exit(2);`',
+]
+
+[[track.milestones.tests]]
+name = "-l only"
+
+[[track.milestones.tests.run]]
+args = ["-l", "f.txt"]
+out = "3 f.txt"
+
+[track.milestones.tests.files]
+"f.txt" = "a b\nc\nd e f\n"
+
+[[track.milestones.tests]]
+name = "-w and -c, in any order"
+
+[[track.milestones.tests.run]]
+args = ["-c", "-w", "f.txt"]
+out = "6 12 f.txt"
+
+[track.milestones.tests.files]
+"f.txt" = "a b\nc\nd e f\n"
+
+[[track.milestones.tests]]
+name = "combined: -lw"
+
+[[track.milestones.tests.run]]
+args = ["-lw"]
+stdin = "a b\nc\n"
+out = "2 3"
+
+[[track.milestones.tests]]
+name = "an unknown option"
+
+[[track.milestones.tests.run]]
+args = ["-x", "f.txt"]
+code = 2
+errHas = "unknown option -x"
+
+[track.milestones.tests.files]
+"f.txt" = "a\n"
+
+[[track.milestones]]
+title = "Boss: files that aren't there"
+brief = "A file that can't be opened prints `count: NAME: can't open` on standard error, and `count` carries on with the other files. The total counts only the files it read. If any file failed, the exit code is 1. An empty file is fine: `0 0 0 empty.txt`."
+
+[track.milestones.hints]
+c = ["`fopen` returns NULL when it fails: print the message to stderr, remember `status = 1`, and `continue`."]
+cpp = ["`if (!in) { std::cerr << ...; status = 1; continue; }` right after opening the ifstream."]
+rust = [
+  "`match std::fs::read(name) { Ok(bytes) => ..., Err(_) => { eprintln!(...); status = 1; } }`, and `std::process::exit(status)` at the end.",
+]
+
+[[track.milestones.tests]]
+name = "a missing file between two good ones"
+
+[[track.milestones.tests.run]]
+args = ["a.txt", "nope.txt", "b.txt"]
+out = "1 1 2 a.txt\n1 2 4 b.txt\n2 3 6 total"
+code = 1
+errHas = "nope.txt"
+
+[track.milestones.tests.files]
+"a.txt" = "x\n"
+"b.txt" = "y z\n"
+
+[[track.milestones.tests]]
+name = "only a missing file"
+
+[[track.milestones.tests.run]]
+args = ["gone.txt"]
+out = ""
+code = 1
+errHas = "gone.txt: can't open"
+
+[[track.milestones.tests]]
+name = "an empty file"
+
+[[track.milestones.tests.run]]
+args = ["empty.txt"]
+out = "0 0 0 empty.txt"
+
+[track.milestones.tests.files]
+"empty.txt" = ""
+
+[[track.milestones.tests]]
+name = "a big file"
+
+[[track.milestones.tests.run]]
+args = ["-l", "big.txt"]
+out = "100000 big.txt"
+
+[track.milestones.tests.files]
+"big.txt" = [{ repeat = "line of text\n", times = 100000 }]
+
+# ======================================================================
+[[track]]
+id = "todo"
+name = "todo"
+title = "todo: a to-do list you keep"
+blurb = "A command-line to-do list that saves to a file between runs: add, list, done, remove, with errors that say what went wrong."
+skills = ["command-line arguments", "reading and writing files", "parsing", "error handling"]
+
+[[track.milestones]]
+title = "Add and list"
+brief = "`todo add buy milk` adds a task (the words after `add`, joined with spaces) and prints `Added 1: buy milk`. `todo list` prints each task as `1 [ ] buy milk`, or `Nothing to do.` when there are none. Tasks are kept in `todo.txt` in the current folder, so they're still there next time. Its first line is `next N` (the id the next task gets, starting at 1), then one line per task: the id, a tab, `[ ] ` (or `[x] ` once done) and the title. Each test runs your program several times in the same folder."
+
+[track.milestones.hints]
+c = [
+  "Read the whole file into an array of structs at the start (`struct task { int id; int done; char title[256]; }`), change it in memory, and write the whole file back at the end. A missing file means an empty list.",
+  'Parse a task line with `sscanf(line, "%d\t[%c] %255[^\n]", &id, &mark, title)`. Join the words with `strcat`, adding a space between them.',
+]
+cpp = [
+  "A `struct Task { int id; bool done; std::string title; };` and a `std::vector<Task>`. Load at the start, save at the end.",
+  '''Read lines with `std::getline`. Split off the id at the tab with `line.find('\t')`.''',
+]
+rust = [
+  'Load with `std::fs::read_to_string("todo.txt").unwrap_or_default()`: a missing file is an empty string. Save with `std::fs::write`.',
+  '''`line.split_once('\t')` gives the id and the rest; `rest.strip_prefix("[ ] ")` the title.''',
+]
+
+[[track.milestones.tests]]
+name = "add, then list"
+
+[[track.milestones.tests.run]]
+args = ["add", "buy", "milk"]
+out = "Added 1: buy milk"
+
+[[track.milestones.tests.run]]
+args = ["add", "call", "Sam"]
+out = "Added 2: call Sam"
+
+[[track.milestones.tests.run]]
+args = ["list"]
+out = "1 [ ] buy milk\n2 [ ] call Sam"
+
+[[track.milestones.tests]]
+name = "an empty list"
+
+[[track.milestones.tests.run]]
+args = ["list"]
+out = "Nothing to do."
+
+[[track.milestones.tests]]
+name = "the file it keeps"
+
+[[track.milestones.tests.run]]
+args = ["add", "water", "plants"]
+out = "Added 1: water plants"
+
+[track.milestones.tests.after]
+"todo.txt" = "next 2\n1\t[ ] water plants\n"
+
+[[track.milestones]]
+title = "Done"
+brief = "`todo done 1` marks task 1 done and prints `Done 1: buy milk`. `todo list` shows it as `1 [x] buy milk`, and the file saves `[x] `."
+
+[track.milestones.hints]
+all = [
+  "Find the task with that id, set its done flag, save. Turn the argument into a number first: `atoi`, `std::stoi` or `.parse::<u32>()`.",
+]
+
+[[track.milestones.tests]]
+name = "done shows in the list"
+
+[[track.milestones.tests.run]]
+args = ["add", "a"]
+out = "Added 1: a"
+
+[[track.milestones.tests.run]]
+args = ["add", "b"]
+out = "Added 2: b"
+
+[[track.milestones.tests.run]]
+args = ["done", "2"]
+out = "Done 2: b"
+
+[[track.milestones.tests.run]]
+args = ["list"]
+out = "1 [ ] a\n2 [x] b"
+
+[track.milestones.tests.after]
+"todo.txt" = "next 3\n1\t[ ] a\n2\t[x] b\n"
+
+[[track.milestones.tests]]
+name = "a file from before"
+
+[[track.milestones.tests.run]]
+args = ["done", "7"]
+out = "Done 7: feed cat"
+
+[[track.milestones.tests.run]]
+args = ["list"]
+out = "3 [x] old\n7 [x] feed cat"
+
+[track.milestones.tests.files]
+"todo.txt" = "next 8\n3\t[x] old\n7\t[ ] feed cat\n"
+
+[[track.milestones]]
+title = "Remove, and mistakes"
+brief = '''`todo rm 1` removes task 1 and prints `Removed 1: buy milk`. Mistakes go to standard error with exit code 1: `todo: no task 7`, `todo: task 1 is already done`, `todo: "x" isn't a task number`, `todo: a task needs a title` (for `todo add` with nothing after it). No command, or one it doesn't know: print `usage: todo add <title> | list | done <id> | rm <id>` on standard error, exit code 2. A mistake changes nothing in the file.'''
+
+[track.milestones.hints]
+all = [
+  "Check everything before changing anything. Write each error as one line on stderr, then exit with the code.",
+  '''A number check: every character a digit, and at least one. `"12x"` isn't a task number.''',
+]
+
+[[track.milestones.tests]]
+name = "remove"
+
+[[track.milestones.tests.run]]
+args = ["add", "a"]
+out = "Added 1: a"
+
+[[track.milestones.tests.run]]
+args = ["rm", "1"]
+out = "Removed 1: a"
+
+[[track.milestones.tests.run]]
+args = ["list"]
+out = "Nothing to do."
+
+[[track.milestones.tests]]
+name = "no such task"
+
+[[track.milestones.tests.run]]
+args = ["add", "a"]
+out = "Added 1: a"
+
+[[track.milestones.tests.run]]
+args = ["done", "7"]
+code = 1
+errHas = "todo: no task 7"
+
+[[track.milestones.tests.run]]
+args = ["rm", "7"]
+code = 1
+errHas = "todo: no task 7"
+
+[[track.milestones.tests]]
+name = "already done"
+
+[[track.milestones.tests.run]]
+args = ["add", "a"]
+out = "Added 1: a"
+
+[[track.milestones.tests.run]]
+args = ["done", "1"]
+out = "Done 1: a"
+
+[[track.milestones.tests.run]]
+args = ["done", "1"]
+code = 1
+errHas = "todo: task 1 is already done"
+
+[[track.milestones.tests]]
+name = "not a number"
+
+[[track.milestones.tests.run]]
+args = ["done", "12x"]
+code = 1
+errHas = '''"12x" isn't a task number'''
+
+[[track.milestones.tests]]
+name = "no title"
+
+[[track.milestones.tests.run]]
+args = ["add"]
+code = 1
+errHas = "a task needs a title"
+
+[[track.milestones.tests]]
+name = "no command, or a wrong one"
+
+[[track.milestones.tests.run]]
+args = []
+code = 2
+errHas = "usage: todo"
+
+[[track.milestones.tests.run]]
+args = ["fly"]
+code = 2
+errHas = "usage: todo"
+
+[[track.milestones.tests]]
+name = "a mistake changes nothing"
+
+[[track.milestones.tests.run]]
+args = ["add", "keep"]
+out = "Added 1: keep"
+
+[[track.milestones.tests.run]]
+args = ["rm", "9"]
+code = 1
+err = true
+
+[track.milestones.tests.after]
+"todo.txt" = "next 2\n1\t[ ] keep\n"
+
+[[track.milestones]]
+title = "Ids, and only what's left"
+brief = "Ids are never reused, even after the newest task is removed: that's what `next` in the file is for. `todo list --pending` shows only the tasks not done (or `Nothing to do.`)."
+
+[track.milestones.hints]
+all = ["Give a new task the id from `next`, then add one to `next`. Never work it out from the tasks that are left."]
+
+[[track.milestones.tests]]
+name = "a removed id isn't handed out again"
+
+[[track.milestones.tests.run]]
+args = ["add", "a"]
+out = "Added 1: a"
+
+[[track.milestones.tests.run]]
+args = ["add", "b"]
+out = "Added 2: b"
+
+[[track.milestones.tests.run]]
+args = ["rm", "2"]
+out = "Removed 2: b"
+
+[[track.milestones.tests.run]]
+args = ["add", "c"]
+out = "Added 3: c"
+
+[[track.milestones.tests]]
+name = "--pending"
+
+[[track.milestones.tests.run]]
+args = ["add", "a"]
+out = "Added 1: a"
+
+[[track.milestones.tests.run]]
+args = ["add", "b"]
+out = "Added 2: b"
+
+[[track.milestones.tests.run]]
+args = ["done", "1"]
+out = "Done 1: a"
+
+[[track.milestones.tests.run]]
+args = ["list", "--pending"]
+out = "2 [ ] b"
+
+[[track.milestones.tests.run]]
+args = ["done", "2"]
+out = "Done 2: b"
+
+[[track.milestones.tests.run]]
+args = ["list", "--pending"]
+out = "Nothing to do."
+
+[[track.milestones]]
+title = "Boss: a mangled file"
+brief = "Files get edited by hand and cut short. If `todo.txt` has a line that isn't a task (or the first line isn't `next N`), every command prints `todo: todo.txt line N is broken` on standard error (N counts from 1) and exits with code 1, leaving the file alone. Blank lines are fine. Titles keep their spaces exactly."
+
+[track.milestones.hints]
+all = [
+  "Check each line as you load it, counting lines. On the first bad one, print the error and exit before doing anything else.",
+  "A task line: digits, a tab, `[ ] ` or `[x] `, then at least one character.",
+]
+
+[[track.milestones.tests]]
+name = "a broken task line"
+
+[[track.milestones.tests.run]]
+args = ["list"]
+code = 1
+errHas = "todo.txt line 3 is broken"
+
+[track.milestones.tests.files]
+"todo.txt" = "next 3\n1\t[ ] a\nrubbish\n"
+
+[track.milestones.tests.after]
+"todo.txt" = "next 3\n1\t[ ] a\nrubbish\n"
+
+[[track.milestones.tests]]
+name = "no next line"
+
+[[track.milestones.tests.run]]
+args = ["add", "x"]
+code = 1
+errHas = "todo.txt line 1 is broken"
+
+[track.milestones.tests.files]
+"todo.txt" = "1\t[ ] a\n"
+
+[[track.milestones.tests]]
+name = "a wrong mark"
+
+[[track.milestones.tests.run]]
+args = ["list"]
+code = 1
+errHas = "line 2 is broken"
+
+[track.milestones.tests.files]
+"todo.txt" = "next 2\n1\t[?] a\n"
+
+[[track.milestones.tests]]
+name = "blank lines and spaces in titles are fine"
+
+[[track.milestones.tests.run]]
+args = ["list"]
+out = "1 [ ] two  spaces"
+
+[track.milestones.tests.files]
+"todo.txt" = "next 2\n\n1\t[ ] two  spaces\n\n"
+
+# ======================================================================
+[[track]]
+id = "adventure"
+name = "adventure"
+title = "adventure: a text adventure"
+blurb = "A small text adventure you play by typing: rooms, doors, things to pick up, a locked vault. Your own story once the tests pass."
+skills = ["a game loop", "structs and enums", "string handling", "state"]
+
+[[track.milestones]]
+title = "A room"
+brief = '''
+The game reads commands, one per line, from standard input, until `quit` or the end of input. It starts by printing where you are:
+
+`You are in the hall. Doors lead north and east.`
+
+`look` prints it again. `quit` prints `Bye.` and ends. Anything else prints `I don't understand "dance".` (with what was typed, trimmed). Print nothing else: no prompt.'''
+
+[track.milestones.hints]
+c = [
+  '`char line[256]; while (fgets(line, sizeof line, stdin)) { ... }` reads a line at a time; take the newline off with `line[strcspn(line, "\n")] = 0;`',
+]
+cpp = ["`std::string line; while (std::getline(std::cin, line)) { ... }`"]
+rust = ["`for line in std::io::stdin().lines() { let line = line?; ... }`"]
+
+[[track.milestones.tests]]
+name = "look and quit"
+
+[[track.milestones.tests.run]]
+stdin = "look\nquit\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You are in the hall. Doors lead north and east.
+Bye.'''
+
+[[track.milestones.tests]]
+name = "the end of input ends the game too"
+
+[[track.milestones.tests.run]]
+stdin = "look\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You are in the hall. Doors lead north and east.'''
+
+[[track.milestones.tests]]
+name = "something it doesn't understand"
+
+[[track.milestones.tests.run]]
+stdin = "dance\nquit\n"
+out = "You are in the hall. Doors lead north and east.\nI don't understand \"dance\".\nBye."
+
+[[track.milestones]]
+title = "Moving"
+brief = '''
+Four rooms:
+
+- hall: `You are in the hall. Doors lead north and east.` North: library. East: garden.
+- library: `You are in the library. Dusty books everywhere. Doors lead north and south.` South: hall. North: the vault (locked: `The vault door is locked.`).
+- garden: `You are in the garden. A path leads west.` West: hall.
+
+`go north` (also `go south`, `go east`, `go west`, or just `n`, `s`, `e`, `w`) moves and prints the new room. A way that isn't there: `You can't go that way.`'''
+
+[track.milestones.hints]
+c = [
+  "An enum of rooms, and a function `int exit_to(int room, char dir)` with a switch, returning the room, -1 for no way, or -2 for the locked door.",
+]
+cpp = [
+  "An `enum class Room { Hall, Library, Garden, Vault };` and a `std::map<std::pair<Room, char>, Room>` of the ways between them.",
+]
+rust = [
+  "`enum Room { Hall, Library, Garden, Vault }` and `fn go(room: Room, dir: char) -> Option<Room>`, with a `match (room, dir)`.",
+]
+
+[[track.milestones.tests]]
+name = "around the house"
+
+[[track.milestones.tests.run]]
+stdin = "go north\ns\ne\ngo west\nquit\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You are in the library. Dusty books everywhere. Doors lead north and south.
+You are in the hall. Doors lead north and east.
+You are in the garden. A path leads west.
+You are in the hall. Doors lead north and east.
+Bye.'''
+
+[[track.milestones.tests]]
+name = "no way through"
+
+[[track.milestones.tests.run]]
+stdin = "w\ne\ne\nquit\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You can't go that way.
+You are in the garden. A path leads west.
+You can't go that way.
+Bye.'''
+
+[[track.milestones.tests]]
+name = "the vault is locked"
+
+[[track.milestones.tests.run]]
+stdin = "n\nn\nquit\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You are in the library. Dusty books everywhere. Doors lead north and south.
+The vault door is locked.
+Bye.'''
+
+[[track.milestones]]
+title = "Things"
+brief = "There's a key in the garden and a lamp in the library. `look` now also says what's there: after the room's sentence, `You see: a key.` (or `You see: a lamp.`, or `You see: a key, a lamp.` in the order they were put there). Walking in still prints only the sentence. `take key` prints `Taken: key.`; if it isn't there, `There is no key here.` `drop key` prints `Dropped: key.` and leaves it in the room (or `You don't have a key.`). `inventory` (or `i`) prints `You carry: key, lamp.` in the order you took them, or `You carry nothing.`"
+
+[track.milestones.hints]
+all = [
+  "Keep where each thing is: in a room, or carried. Carried things need an order, so keep a list.",
+  '''look prints two parts now: the room's sentence, and the "You see" line when something is there. Each room keeps a list of what's in it, so a dropped key shows up.''',
+]
+
+[[track.milestones.tests]]
+name = "take the key"
+
+[[track.milestones.tests.run]]
+stdin = "e\nlook\ntake key\nlook\ni\nquit\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You are in the garden. A path leads west.
+You are in the garden. A path leads west.
+You see: a key.
+Taken: key.
+You are in the garden. A path leads west.
+You carry: key.
+Bye.'''
+
+[[track.milestones.tests]]
+name = "two things, in order"
+
+[[track.milestones.tests.run]]
+stdin = "n\ntake lamp\ns\ne\ntake key\ninventory\nquit\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You are in the library. Dusty books everywhere. Doors lead north and south.
+Taken: lamp.
+You are in the hall. Doors lead north and east.
+You are in the garden. A path leads west.
+Taken: key.
+You carry: lamp, key.
+Bye.'''
+
+[[track.milestones.tests]]
+name = "drop it somewhere else"
+
+[[track.milestones.tests.run]]
+stdin = "e\ntake key\nw\ndrop key\nlook\ndrop key\ni\nn\nlook\nquit\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You are in the garden. A path leads west.
+Taken: key.
+You are in the hall. Doors lead north and east.
+Dropped: key.
+You are in the hall. Doors lead north and east.
+You see: a key.
+You don't have a key.
+You carry nothing.
+You are in the library. Dusty books everywhere. Doors lead north and south.
+You are in the library. Dusty books everywhere. Doors lead north and south.
+You see: a lamp.
+Bye.'''
+
+[[track.milestones.tests]]
+name = "nothing to take"
+
+[[track.milestones.tests.run]]
+stdin = "take key\nquit\n"
+out = "You are in the hall. Doors lead north and east.\nThere is no key here.\nBye."
+
+[[track.milestones]]
+title = "The vault"
+brief = "Going north from the library with the key prints `You unlock the vault door with the key.`, then `You are in the vault. Gold everywhere!` and `You win!`, and the game ends (exit code 0). Without the key, it's still locked."
+
+[track.milestones.hints]
+all = [
+  "In the move: if it's the vault door and you carry the key, unlock it, move, print the three lines and stop the loop.",
+]
+
+[[track.milestones.tests]]
+name = "win"
+
+[[track.milestones.tests.run]]
+stdin = "e\ntake key\nw\nn\nn\nlook\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You are in the garden. A path leads west.
+Taken: key.
+You are in the hall. Doors lead north and east.
+You are in the library. Dusty books everywhere. Doors lead north and south.
+You unlock the vault door with the key.
+You are in the vault. Gold everywhere!
+You win!'''
+
+[[track.milestones.tests]]
+name = "no key, no gold"
+
+[[track.milestones.tests.run]]
+stdin = "n\nn\nquit\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You are in the library. Dusty books everywhere. Doors lead north and south.
+The vault door is locked.
+Bye.'''
+
+[[track.milestones]]
+title = "Boss: people don't type neatly"
+brief = "Commands work in any case and with extra spaces: `  GO   North ` is `go north`. Blank lines are ignored. `go` alone prints `Go where?`; `take` alone, `Take what?`; `drop` alone, `Drop what?`. A very long line is just something it doesn't understand."
+
+[track.milestones.hints]
+all = [
+  "Tidy each line first: lowercase it, then split it into words (any amount of whitespace between them). Then match on the words.",
+  "Don't put a long line in a fixed-size buffer without a limit: fgets with a size, or a growing string.",
+]
+
+[[track.milestones.tests]]
+name = "messy typing"
+
+[[track.milestones.tests.run]]
+stdin = "\n  GO   East \n\nTAKE Key\n  I\nQUIT\n"
+out = '''
+You are in the hall. Doors lead north and east.
+You are in the garden. A path leads west.
+Taken: key.
+You carry: key.
+Bye.'''
+
+[[track.milestones.tests]]
+name = "half a command"
+
+[[track.milestones.tests.run]]
+stdin = "go\ntake\ndrop\nquit\n"
+out = "You are in the hall. Doors lead north and east.\nGo where?\nTake what?\nDrop what?\nBye."
+
+[[track.milestones.tests]]
+name = "a very long line"
+
+[[track.milestones.tests.run]]
+stdin = [{ repeat = "x", times = 5000 }, "\nquit\n"]
+outHas = "I don't understand"
+code = 0
+
+# ======================================================================
+[[track]]
+id = "kv"
+name = "kv"
+title = "kv: a key-value store on disk"
+blurb = "A tiny database: set, get, delete and list keys, saved as an append-only log (the way real databases write), with compaction and corruption checks."
+skills = ["files", "maps", "append-only logs", "validation"]
+
+[[track.milestones]]
+title = "set and get"
+brief = '''`kv set name Ana Lovelace` saves a value (the words after the key, joined with spaces) and prints nothing. `kv get name` prints `Ana Lovelace`. A key that isn't there: `kv: no key "name"` on standard error, exit code 1. The data is in `kv.db` in the current folder, as a log: `set` adds a line `set`, a tab, the key, a tab, the value, at the end of the file. Nothing is ever changed in place: setting a key again adds another line, and the last one wins.'''
+
+[track.milestones.hints]
+c = [
+  'Append with `fopen("kv.db", "a")`. For get, read every line and remember the value of the last `set` for that key.',
+]
+cpp = [
+  'Append with `std::ofstream out("kv.db", std::ios::app);`. For get, read the log into a `std::map<std::string, std::string>`: later lines overwrite earlier ones.',
+]
+rust = [
+  'Append with `OpenOptions::new().create(true).append(true).open("kv.db")`. Replay the log into a `BTreeMap<String, String>`.',
+]
+
+[[track.milestones.tests]]
+name = "set then get"
+
+[[track.milestones.tests.run]]
+args = ["set", "name", "Ana", "Lovelace"]
+out = ""
+
+[[track.milestones.tests.run]]
+args = ["get", "name"]
+out = "Ana Lovelace"
+
+[track.milestones.tests.after]
+"kv.db" = "set\tname\tAna Lovelace\n"
+
+[[track.milestones.tests]]
+name = "the last set wins"
+
+[[track.milestones.tests.run]]
+args = ["set", "x", "1"]
+
+[[track.milestones.tests.run]]
+args = ["set", "x", "2"]
+
+[[track.milestones.tests.run]]
+args = ["get", "x"]
+out = "2"
+
+[track.milestones.tests.after]
+"kv.db" = "set\tx\t1\nset\tx\t2\n"
+
+[[track.milestones.tests]]
+name = "a missing key"
+
+[[track.milestones.tests.run]]
+args = ["get", "nope"]
+code = 1
+errHas = 'kv: no key "nope"'
+
+[[track.milestones]]
+title = "del and list"
+brief = '''`kv del name` adds a line `del`, a tab, the key, and prints nothing; afterwards the key isn't there. Deleting a key that isn't there: `kv: no key "name"`, exit code 1, nothing added. `kv list` prints every key that's there as `key=value`, sorted by key.'''
+
+[track.milestones.hints]
+all = ["Replaying the log: `set` puts a key in the map, `del` takes it out. Then list is just the map in order."]
+
+[[track.milestones.tests]]
+name = "delete"
+
+[[track.milestones.tests.run]]
+args = ["set", "a", "1"]
+
+[[track.milestones.tests.run]]
+args = ["del", "a"]
+
+[[track.milestones.tests.run]]
+args = ["get", "a"]
+code = 1
+errHas = 'no key "a"'
+
+[track.milestones.tests.after]
+"kv.db" = "set\ta\t1\ndel\ta\n"
+
+[[track.milestones.tests]]
+name = "list, sorted"
+
+[[track.milestones.tests.run]]
+args = ["set", "b", "2"]
+
+[[track.milestones.tests.run]]
+args = ["set", "a", "one"]
+
+[[track.milestones.tests.run]]
+args = ["set", "c", "3"]
+
+[[track.milestones.tests.run]]
+args = ["del", "c"]
+
+[[track.milestones.tests.run]]
+args = ["list"]
+out = "a=one\nb=2"
+
+[[track.milestones.tests]]
+name = "delete what isn't there"
+
+[[track.milestones.tests.run]]
+args = ["del", "ghost"]
+code = 1
+errHas = 'no key "ghost"'
+
+[track.milestones.tests.after]
+"kv.db" = false
+
+[[track.milestones]]
+title = "Mistakes"
+brief = "A key can't be empty or contain `=`, a tab or a space: `kv: bad key`, exit code 1. A value can't contain a tab or a newline: `kv: bad value`, exit code 1. A wrong command, or the wrong number of words: `usage: kv set <key> <value> | get <key> | del <key> | list | compact` on standard error, exit code 2. A mistake writes nothing."
+
+[track.milestones.hints]
+all = ["Check the command and its word count first (usage), then the key, then the value, and only then write."]
+
+[[track.milestones.tests]]
+name = "bad keys"
+
+[[track.milestones.tests.run]]
+args = ["set", "a=b", "1"]
+code = 1
+errHas = "bad key"
+
+[[track.milestones.tests.run]]
+args = ["set", 'a	b', "1"]
+code = 1
+errHas = "bad key"
+
+[[track.milestones.tests.run]]
+args = ["set", "", "1"]
+code = 1
+errHas = "bad key"
+
+[[track.milestones.tests]]
+name = "a bad value"
+
+[[track.milestones.tests.run]]
+args = ["set", "k", 'one	two']
+code = 1
+errHas = "bad value"
+
+[track.milestones.tests.after]
+"kv.db" = false
+
+[[track.milestones.tests]]
+name = "usage"
+
+[[track.milestones.tests.run]]
+args = []
+code = 2
+errHas = "usage: kv"
+
+[[track.milestones.tests.run]]
+args = ["get"]
+code = 2
+errHas = "usage: kv"
+
+[[track.milestones.tests.run]]
+args = ["set", "k"]
+code = 2
+errHas = "usage: kv"
+
+[[track.milestones.tests.run]]
+args = ["frob"]
+code = 2
+errHas = "usage: kv"
+
+[[track.milestones]]
+title = "Compact"
+brief = "A log only grows. `kv compact` rewrites `kv.db` with one `set` line per key that's there, sorted by key, and prints `kept N, dropped M`: N lines kept, M lines gone. Write the new file next to the old one first (`kv.db.tmp`), then rename it over: a crash halfway never loses the data."
+
+[track.milestones.hints]
+all = [
+  "Replay the log into the map, count its lines, write the map to kv.db.tmp, then rename. `rename()` in C, `std::filesystem::rename` in C++, `std::fs::rename` in Rust.",
+]
+
+[[track.milestones.tests]]
+name = "compact"
+
+[[track.milestones.tests.run]]
+args = ["set", "b", "1"]
+
+[[track.milestones.tests.run]]
+args = ["set", "a", "1"]
+
+[[track.milestones.tests.run]]
+args = ["set", "b", "2"]
+
+[[track.milestones.tests.run]]
+args = ["del", "a"]
+
+[[track.milestones.tests.run]]
+args = ["set", "c", "3"]
+
+[[track.milestones.tests.run]]
+args = ["compact"]
+out = "kept 2, dropped 3"
+
+[[track.milestones.tests.run]]
+args = ["list"]
+out = "b=2\nc=3"
+
+[track.milestones.tests.after]
+"kv.db" = "set\tb\t2\nset\tc\t3\n"
+"kv.db.tmp" = false
+
+[[track.milestones.tests]]
+name = "compact an empty store"
+
+[[track.milestones.tests.run]]
+args = ["compact"]
+out = "kept 0, dropped 0"
+
+[[track.milestones]]
+title = "Boss: a damaged log"
+brief = "If any line of `kv.db` isn't a well-formed `set` or `del` line, every command prints `kv: kv.db line N is broken` (N from 1) on standard error and exits with code 1, without writing. A store with 20 000 lines still answers quickly."
+
+[track.milestones.hints]
+all = ["Check the line as you replay it: split at the tabs, the right number of parts for its kind, and a good key."]
+
+[[track.milestones.tests]]
+name = "a broken line"
+
+[[track.milestones.tests.run]]
+args = ["get", "a"]
+code = 1
+errHas = "kv.db line 2 is broken"
+
+[[track.milestones.tests.run]]
+args = ["set", "z", "1"]
+code = 1
+errHas = "line 2 is broken"
+
+[track.milestones.tests.files]
+"kv.db" = "set\ta\t1\nput\tb\t2\n"
+
+[track.milestones.tests.after]
+"kv.db" = "set\ta\t1\nput\tb\t2\n"
+
+[[track.milestones.tests]]
+name = "a set with no value"
+
+[[track.milestones.tests.run]]
+args = ["list"]
+code = 1
+errHas = "line 1 is broken"
+
+[track.milestones.tests.files]
+"kv.db" = "set\ta\n"
+
+[[track.milestones.tests]]
+name = "many lines"
+
+[[track.milestones.tests.run]]
+args = ["get", "k7"]
+out = "v19997"
+
+[track.milestones.tests.files]
+"kv.db" = [{ repeat = "set\tk{i%10}\tv{i}\n", times = 20000 }]
+
+# ======================================================================
+[[track]]
+id = "jsonq"
+name = "jsonq"
+title = "jsonq: read JSON, pick out a value"
+blurb = "A JSON parser written by hand, and a query tool on top: jsonq .users[0].name < data.json. Recursion, careful parsing and errors on bad input."
+skills = ["recursive parsing", "trees", "strings and escapes", "untrusted input"]
+
+[[track.milestones]]
+title = "Plain values"
+brief = "`jsonq .` reads a JSON document from standard input and prints it back in compact form, on one line. This milestone: a single number, string, `true`, `false` or `null`, maybe with spaces around it. Numbers print exactly as written (`-3.5e2` stays `-3.5e2`). Strings print with their quotes."
+
+[track.milestones.hints]
+all = [
+  'Write a parser that looks at one character at a time, with a position: skip whitespace, then decide by the character: `"` a string, `t`/`f`/`n` a word, `-` or a digit a number.',
+  "For this milestone a string can be copied as it is, quotes and all; escapes come later.",
+]
+
+[[track.milestones.tests]]
+name = "a number"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = " 42 \n"
+out = "42"
+
+[[track.milestones.tests]]
+name = "a number as written"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "-3.5e2"
+out = "-3.5e2"
+
+[[track.milestones.tests]]
+name = "a string"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = '"hello world"'
+out = '"hello world"'
+
+[[track.milestones.tests]]
+name = "true, false and null"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "true"
+out = "true"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "false"
+out = "false"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "\n null\n"
+out = "null"
+
+[[track.milestones]]
+title = "Arrays and objects"
+brief = 'Arrays `[1, 2, [3]]` and objects `{"a": 1, "b": [true]}`, nested any way. Print them compact: no spaces, `[1,2,[3]]`, `{"a":1,"b":[true]}`. Keys keep their order.'
+
+[track.milestones.hints]
+c = [
+  "A tree of nodes: `struct node { int kind; char *text; struct node **items; char **keys; size_t n; };` Parse recursively: a value is a scalar, or `[` values `,` ... `]`, or `{` string `:` value ... `}`.",
+]
+cpp = [
+  "`struct Value { enum Kind {...} kind; std::string text; std::vector<Value> items; std::vector<std::pair<std::string, Value>> fields; };` A vector of pairs keeps the keys in order.",
+]
+rust = [
+  "`enum Value { Scalar(String), Array(Vec<Value>), Object(Vec<(String, Value)>) }` and a recursive `fn parse_value(&mut self) -> Result<Value, String>`.",
+]
+
+[[track.milestones.tests]]
+name = "an array"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "[1, 2, [3]]"
+out = "[1,2,[3]]"
+
+[[track.milestones.tests]]
+name = "an object"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = '{ "a" : 1, "b": [true, null] }'
+out = '{"a":1,"b":[true,null]}'
+
+[[track.milestones.tests]]
+name = "empty ones"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = '{"x": [], "y": {}}'
+out = '{"x":[],"y":{}}'
+
+[[track.milestones.tests]]
+name = "spread over lines"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = '''
+{
+  "name": "Ana",
+  "langs": [
+    "C",
+    "Rust"
+  ]
+}
+'''
+out = '{"name":"Ana","langs":["C","Rust"]}'
+
+[[track.milestones]]
+title = "Paths"
+brief = "The argument picks a value: `.` is everything, `.name` a key of an object, `[0]` an item of an array, chained: `.users[1].name`. A key that isn't there, an index past the end, or a key asked of something that isn't an object: a message on standard error, exit code 1."
+
+[track.milestones.hints]
+all = ["Parse the path into steps first (a key, or an index), then walk down the tree one step at a time."]
+
+[[track.milestones.tests]]
+name = "a key"
+
+[[track.milestones.tests.run]]
+args = [".name"]
+stdin = '{"name": "Ana", "age": 36}'
+out = '"Ana"'
+
+[[track.milestones.tests]]
+name = "down the tree"
+
+[[track.milestones.tests.run]]
+args = [".users[1].langs[0]"]
+stdin = '{"users": [{"name": "Ana", "langs": ["C"]}, {"name": "Ben", "langs": ["Rust", "C++"]}]}'
+out = '"Rust"'
+
+[[track.milestones.tests]]
+name = "a whole piece"
+
+[[track.milestones.tests.run]]
+args = [".users[0]"]
+stdin = '{"users": [{"name": "Ana", "langs": ["C"]}]}'
+out = '{"name":"Ana","langs":["C"]}'
+
+[[track.milestones.tests]]
+name = "top-level array"
+
+[[track.milestones.tests.run]]
+args = ["[2]"]
+stdin = "[10, 20, 30]"
+out = "30"
+
+[[track.milestones.tests]]
+name = "not there"
+
+[[track.milestones.tests.run]]
+args = [".nope"]
+stdin = '{"a": 1}'
+code = 1
+err = true
+
+[[track.milestones.tests.run]]
+args = ["[5]"]
+stdin = "[1]"
+code = 1
+err = true
+
+[[track.milestones.tests.run]]
+args = [".a.b"]
+stdin = '{"a": 1}'
+code = 1
+err = true
+
+[[track.milestones]]
+title = "Escapes"
+brief = '''Strings can hold escapes: `\"`, `\\`, `\/`, `\n`, `\t`, `\r`, `\b`, `\f` and `\uXXXX` (including a surrogate pair for characters like 😀). Decode them, then print the string again with JSON's escapes: `\"`, `\\`, `\n`, `\t`, `\r`, `\b`, `\f`, any other control character as `\u00XX` (lowercase hex), and everything else, é and 😀 included, as UTF-8. Keys too.'''
+
+[track.milestones.hints]
+all = [
+  "Keep strings decoded inside (real characters), and escape them only when printing.",
+  'A \u escape gives a number; above 0x7f it becomes 2, 3 or 4 bytes of UTF-8. `\uD83D\uDE00` is one character: 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00).',
+]
+
+[[track.milestones.tests]]
+name = "the simple escapes"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = '"say \"hi\"\n\ttab\\ \/"'
+out = '"say \"hi\"\n\ttab\\ /"'
+
+[[track.milestones.tests]]
+name = '\u escapes become UTF-8'
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = '"caf\u00e9 \ud83d\ude00"'
+out = '"café 😀"'
+
+[[track.milestones.tests]]
+name = "control characters"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = '"a\u0001b"'
+out = '"a\u0001b"'
+
+[[track.milestones.tests]]
+name = "escaped keys"
+
+[[track.milestones.tests.run]]
+args = [".kéy"]
+stdin = '{"k\u00e9y": 1}'
+out = "1"
+
+[[track.milestones]]
+title = "Boss: bad JSON"
+brief = "Input that isn't valid JSON prints `jsonq: bad JSON` (and where, if you like) on standard error, exit code 2. Trailing commas, a missing quote or bracket, two values, a bare word, a raw newline inside a string, leading zeros (`012`)... and nesting deeper than 1000 levels is refused rather than crashing."
+
+[track.milestones.hints]
+all = [
+  "Every place the parser expects something, check it's there; at the end, only whitespace may be left.",
+  "Recursion uses the stack: count the depth, and stop at 1000. Ten thousand `[` in a row would crash a parser that doesn't.",
+]
+
+[[track.milestones.tests]]
+name = "trailing comma"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "[1, 2,]"
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests]]
+name = "unfinished"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = '{"a": 1'
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = '"no end'
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = ""
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests]]
+name = "extra after the value"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "1 2"
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests]]
+name = "words and numbers JSON doesn't have"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "nul"
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "012"
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "1."
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "{'a': 1}"
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests]]
+name = "a newline inside a string"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = "\"a\nb\""
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests]]
+name = "very deep"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = [{ repeat = "[", times = 100000 }]
+code = 2
+errHas = "bad JSON"
+
+[[track.milestones.tests.run]]
+args = ["."]
+stdin = [{ repeat = "[", times = 500 }, { repeat = "]", times = 500 }]
+out = [{ repeat = "[", times = 500 }, { repeat = "]", times = 500 }]
+
+# ======================================================================
+[[track]]
+id = "port-caesar"
+name = "caesar"
+title = "Port it: a Caesar cipher"
+port = "c"
+langs = ["cpp", "rust"]
+blurb = "A small C tool that shifts letters round the alphabet. Write it again in C++ or Rust so it behaves exactly the same: same output, same errors, same exit codes."
+skills = ["arguments", "parsing a number safely", "bytes and chars"]
+
+[[track.milestones]]
+title = "Behave exactly like the C version"
+brief = "Read the C program above until you could explain each line, then write it again in your language: the way that language would do it, not line by line. `caesar 3` shifts every letter 3 places (Z wraps round to C), keeps capitals capital, and leaves everything else (spaces, digits, é) alone. A shift that isn't a number, or a missing one, is an error with exit code 2."
+
+[track.milestones.hints]
+cpp = [
+  "Parse the shift with `std::from_chars`: it says exactly where it stopped, and never throws.",
+  "Keep the shift in 0..25 with `((shift % 26) + 26) % 26`: `%` of a negative number is negative in C and C++.",
+]
+rust = [
+  "`args[0].parse::<i64>()` gives a Result: `let Ok(shift) = ... else { ... }`.",
+  "`shift.rem_euclid(26)` is always 0..25, even for negative numbers: Rust's `%` keeps the sign like C's.",
+  "Work on bytes (`read_to_end`), not chars: a byte that isn't an ASCII letter goes through unchanged.",
+]
+
+[[track.milestones.tests]]
+name = "shift by 3"
+
+[[track.milestones.tests.run]]
+args = ["3"]
+stdin = "Hello, World!\n"
+out = "Khoor, Zruog!"
+
+[[track.milestones.tests]]
+name = "wrap round the end"
+
+[[track.milestones.tests.run]]
+args = ["1"]
+stdin = "xyz XYZ\n"
+out = "yza YZA"
+
+[[track.milestones.tests]]
+name = "a negative shift undoes it"
+
+[[track.milestones.tests.run]]
+args = ["-3"]
+stdin = "Khoor, Zruog!\n"
+out = "Hello, World!"
+
+[[track.milestones.tests]]
+name = "a big shift"
+
+[[track.milestones.tests.run]]
+args = ["55"]
+stdin = "abc\n"
+out = "def"
+
+[[track.milestones.tests]]
+name = "everything else unchanged"
+
+[[track.milestones.tests.run]]
+args = ["5"]
+stdin = "123 café ?!\n"
+out = "123 hfké ?!"
+
+[[track.milestones.tests]]
+name = "not a number"
+
+[[track.milestones.tests.run]]
+args = ["three"]
+stdin = "x"
+code = 2
+errHas = "must be a number"
+
+[[track.milestones.tests.run]]
+args = ["3x"]
+stdin = "x"
+code = 2
+err = true
+
+[[track.milestones.tests.run]]
+args = []
+stdin = "x"
+code = 2
+errHas = "usage"
+
+# ======================================================================
+[[track]]
+id = "port-stats"
+name = "stats"
+title = "Port it: number statistics"
+port = "c"
+langs = ["cpp", "rust"]
+blurb = "A C program with a hand-grown array (realloc), qsort and a careful comparison function. In C++ or Rust most of that bookkeeping disappears: see how much."
+skills = ["growing arrays", "sorting", "floating point output"]
+
+[[track.milestones]]
+title = "Behave exactly like the C version"
+brief = "Read whole numbers from standard input and print `count`, `min`, `max`, `mean` (2 decimals) and `median` (1 decimal), one per line, exactly as the C version does. No numbers: just `count 0`. Something that isn't a whole number: `stats: that isn't a whole number` on standard error, exit code 1."
+
+[track.milestones.hints]
+cpp = [
+  "`std::vector<long>` replaces the malloc/realloc/free; `std::sort` replaces qsort and its comparison function.",
+  "After `while (std::cin >> x)` stops, `std::cin.eof()` tells you whether it was the end of input or something that wasn't a number.",
+  '''`std::printf("%.2f")` matches C's output exactly; with streams use `std::fixed << std::setprecision(2)`.''',
+]
+rust = [
+  "`input.split_whitespace()` and `w.parse::<i64>()` for each word.",
+  '`println!("mean {:.2}", m)` prints 2 decimals, rounded the same way as C.',
+]
+
+[[track.milestones.tests]]
+name = "three numbers"
+
+[[track.milestones.tests.run]]
+stdin = "3 1 2\n"
+out = "count 3\nmin 1\nmax 3\nmean 2.00\nmedian 2.0"
+
+[[track.milestones.tests]]
+name = "an even count"
+
+[[track.milestones.tests.run]]
+stdin = "10\n20\n30\n41\n"
+out = "count 4\nmin 10\nmax 41\nmean 25.25\nmedian 25.0"
+
+[[track.milestones.tests]]
+name = "negatives and a half median"
+
+[[track.milestones.tests.run]]
+stdin = "-5 0 4 7\n"
+out = "count 4\nmin -5\nmax 7\nmean 1.50\nmedian 2.0"
+
+[[track.milestones.tests]]
+name = "nothing"
+
+[[track.milestones.tests.run]]
+stdin = ""
+out = "count 0"
+
+[[track.milestones.tests]]
+name = "not a number"
+
+[[track.milestones.tests.run]]
+stdin = "1 2 three\n"
+code = 1
+errHas = "that isn't a whole number"
+
+[[track.milestones.tests]]
+name = "many numbers"
+
+[[track.milestones.tests.run]]
+stdin = [{ repeat = "{5000-i} ", times = 4999 }, "1"]
+out = "count 5000\nmin 1\nmax 5000\nmean 2500.50\nmedian 2500.5"
+
+# ======================================================================
+[[track]]
+id = "port-rpn"
+name = "rpn"
+title = "Port it: an RPN calculator"
+port = "c"
+langs = ["cpp", "rust"]
+blurb = "A C calculator with a fixed-size array as its stack, strtok and error strings. Port it with a growable stack and a proper error type."
+skills = ["a stack", "tokenising", "error values instead of strings"]
+
+[[track.milestones]]
+title = "Behave exactly like the C version"
+brief = "Each line is an expression in reverse Polish notation: `3 4 + 2 *` is (3 + 4) × 2. Print the result, or `error: ...` with the same words as the C version (`unknown word`, `not enough numbers`, `too many numbers`, `division by zero`), and carry on with the next line. Blank lines print nothing. Division is whole-number division, like C."
+
+[track.milestones.hints]
+cpp = [
+  'A `std::vector<long>` as the stack: `push_back`, `back`, `pop_back`. No fixed size, so no "stack full" case.',
+  "Return a `std::variant<long, std::string>`, or `std::optional<long>` plus an error out-parameter, instead of C's string-or-NULL.",
+]
+rust = [
+  "An `enum Error { UnknownWord, NotEnough, TooMany, DivByZero, Blank }` and `fn eval(line: &str) -> Result<i64, Error>`.",
+  "`let (Some(b), Some(a)) = (stack.pop(), stack.pop()) else { return Err(Error::NotEnough) };`",
+  "`a.checked_div(b)` is None when b is 0.",
+]
+
+[[track.milestones.tests]]
+name = "arithmetic"
+
+[[track.milestones.tests.run]]
+stdin = "3 4 + 2 *\n10 3 -\n7 2 /\n-6 3 /\n"
+out = "14\n7\n3\n-2"
+
+[[track.milestones.tests]]
+name = "errors, then carry on"
+
+[[track.milestones.tests.run]]
+stdin = "1 +\n1 2 3 +\n4 0 /\n2 x *\n5 5 +\n"
+out = '''
+error: not enough numbers
+error: too many numbers
+error: division by zero
+error: unknown word
+10'''
+
+[[track.milestones.tests]]
+name = "blank lines print nothing"
+
+[[track.milestones.tests.run]]
+stdin = "\n   \n2 2 *\n"
+out = "4"
+
+[[track.milestones.tests]]
+name = "a single number"
+
+[[track.milestones.tests.run]]
+stdin = "42\n"
+out = "42"

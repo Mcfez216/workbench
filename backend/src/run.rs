@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -23,6 +24,7 @@ use tokio::time::sleep;
 use crate::parse::{Parser, Problem};
 use crate::paths;
 use crate::rpc::{self, Answer, Windows, answer};
+use crate::system::install_hint;
 
 const MB: usize = 1024 * 1024;
 /// More output than this is neither shown nor kept
@@ -30,8 +32,7 @@ const MAX_TEXT: usize = 4 * MB;
 /// After stopping a program: how long its output may stay open
 const LINGER: Duration = Duration::from_secs(2);
 
-/// What to run. `env` is all of it: on Windows the Node half has put the
-/// portable toolchain on its PATH, and this process hasn't.
+/// What to run. `env` is all of it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Program {
@@ -41,6 +42,83 @@ struct Program {
     env: HashMap<String, String>,
     input: Option<String>,
     timeout_ms: Option<f64>,
+}
+
+impl Program {
+    fn new(cmd: &str, args: Vec<String>, cwd: &Path) -> Self {
+        let env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
+        Program { cmd: cmd.into(), args, cwd: paths::text(cwd), env, input: None, timeout_ms: None }
+    }
+}
+
+/// `Stream::new("make", args, folder).title("make").quiet()`: a program to run,
+/// and how
+impl Stream {
+    pub fn new(cmd: &str, args: Vec<String>, cwd: &Path) -> Self {
+        let mut program = Program::new(cmd, args, cwd);
+        program.env.insert("LC_ALL".into(), "C".into()); // messages in English, for the parser
+        let tool = paths::name(Path::new(cmd));
+        let hint = if tool == "owcc" { "bash scripts/install-open-watcom.sh, note 0.4".into() } else { install_hint(&tool) };
+        Stream { program, title: None, source: None, quiet: false, lines: false, hint: Some(hint) }
+    }
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+    pub fn source(mut self, source: &str) -> Self {
+        self.source = Some(source.into());
+        self
+    }
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+    pub fn lines(mut self) -> Self {
+        self.lines = true;
+        self
+    }
+    pub fn env(mut self, name: &str, value: &str) -> Self {
+        self.program.env.insert(name.into(), value.into());
+        self
+    }
+    pub fn input(mut self, input: String) -> Self {
+        self.program.input = Some(input);
+        self
+    }
+    /// Stop it after this many milliseconds
+    pub fn limit(mut self, ms: f64) -> Self {
+        self.program.timeout_ms = Some(ms);
+        self
+    }
+}
+
+impl Capture {
+    pub fn new(cmd: &str, args: Vec<String>, cwd: &Path) -> Self {
+        Capture { program: Program::new(cmd, args, cwd), max_out: 8 * MB, max_err: 8 * MB, stop_when_full: false }
+    }
+    pub fn input(mut self, input: String) -> Self {
+        self.program.input = Some(input);
+        self
+    }
+    pub fn env(mut self, name: &str, value: &str) -> Self {
+        self.program.env.insert(name.into(), value.into());
+        self
+    }
+    /// Stop it after this many milliseconds
+    pub fn limit(mut self, ms: f64) -> Self {
+        self.program.timeout_ms = Some(ms);
+        self
+    }
+    /// Stop it when it has printed more than is kept
+    pub fn stop_when_full(mut self) -> Self {
+        self.stop_when_full = true;
+        self
+    }
+    /// How many bytes of output to keep
+    pub fn keep(mut self, bytes: usize) -> Self {
+        self.max_out = bytes;
+        self
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -275,13 +353,13 @@ pub struct Stream {
 #[serde(rename_all = "camelCase")]
 pub struct Streamed {
     run_id: String,
-    code: u32,
-    problems: Vec<Problem>,
+    pub code: u32,
+    pub problems: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     /// For whoever asked: the windows have had it already
     #[serde(skip_serializing_if = "Option::is_none")]
-    output: Option<String>,
+    pub output: Option<String>,
 }
 
 /// Where a program's output goes
@@ -290,8 +368,9 @@ struct Panel<'a, F: Fn(&[String])> {
     windows: Option<&'a Windows>,
     lines: Option<F>,
     parser: Parser,
-    /// The last line, until its end comes
-    partial: String,
+    /// The last line of each output, until its end comes. Two of them: a tool
+    /// that writes to both would have lines with another in the middle.
+    partial: [String; 2],
     output: String,
     full: bool,
 }
@@ -304,18 +383,20 @@ impl<F: Fn(&[String])> Panel<'_, F> {
         }
     }
 
-    fn text(&mut self, text: &str) {
+    /// `from`: 0 for its output, 1 for its errors
+    fn text(&mut self, from: usize, text: &str) {
         if self.output.len() < MAX_TEXT {
             self.show(text);
         } else if !std::mem::replace(&mut self.full, true) {
             self.show("\n[a lot of output: the rest isn't shown]\n");
         }
-        self.partial += text;
+        let partial = &mut self.partial[from];
+        *partial += text;
         // no newline in a megabyte: that isn't a line anyone needs whole
-        if let Some(end) = self.partial.rfind('\n').or_else(|| (self.partial.len() > MB).then_some(self.partial.len())) {
-            let rest = self.partial.get(end + 1..).unwrap_or("").to_string();
-            self.partial.truncate(end);
-            let whole = std::mem::replace(&mut self.partial, rest);
+        if let Some(end) = partial.rfind('\n').or_else(|| (partial.len() > MB).then_some(partial.len())) {
+            let rest = partial.get(end + 1..).unwrap_or("").to_string();
+            partial.truncate(end);
+            let whole = std::mem::replace(partial, rest);
             self.whole_lines(&whole);
         }
     }
@@ -340,7 +421,7 @@ impl Runs {
             windows: (!quiet).then_some(windows),
             lines: lines.then_some(part),
             parser: Parser::new(&program.cwd, source),
-            partial: String::new(),
+            partial: Default::default(),
             output: String::new(),
             full: false,
         };
@@ -353,7 +434,8 @@ impl Runs {
 
         let ended = execute(program, &mut listed, |event| match event {
             Event::Out(t) | Event::Err(t) if t.is_empty() => {}
-            Event::Out(t) | Event::Err(t) => panel.text(&t),
+            Event::Out(t) => panel.text(0, &t),
+            Event::Err(t) => panel.text(1, &t),
             Event::TimedOut => panel.show(&format!("\n[stopped after {} s: an endless loop?]\n", seconds.round())),
         })
         .await;
@@ -370,9 +452,10 @@ impl Runs {
                 127
             }
         };
-        let last = std::mem::take(&mut panel.partial);
-        if !last.is_empty() {
-            panel.whole_lines(&last);
+        for last in std::mem::take(&mut panel.partial) {
+            if !last.is_empty() {
+                panel.whole_lines(&last);
+            }
         }
         let mut done = Streamed { run_id: panel.id, code, problems: panel.parser.problems().to_vec(), title, output: None };
         if !quiet {
@@ -400,15 +483,15 @@ pub struct Capture {
 #[derive(Serialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Captured {
-    code: Option<u32>,
-    signal: Option<i32>,
-    out: String,
-    err: String,
-    ms: f64,
-    timed_out: bool,
-    too_much: bool,
+    pub code: Option<u32>,
+    pub signal: Option<i32>,
+    pub out: String,
+    pub err: String,
+    pub ms: f64,
+    pub timed_out: bool,
+    pub too_much: bool,
     /// It couldn't be started
-    error: Option<String>,
+    pub error: Option<String>,
 }
 
 impl Runs {

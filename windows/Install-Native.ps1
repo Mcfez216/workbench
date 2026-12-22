@@ -177,6 +177,8 @@ if ([Environment]::Is64BitOperatingSystem -eq $false -or $env:PROCESSOR_ARCHITEC
 
 # ------------------------------------------------------------------ an update
 if ($Update) {
+    # what happened, if it goes wrong and the window is gone
+    try { Start-Transcript -Force -Path (Join-Path $Root 'update.log') | Out-Null } catch { }
     if (-not (Test-Path -LiteralPath $DesktopLink)) { $NoDesktop = $true }
     if (-not (Test-Path (Join-Path $Tools 'cargo\bin\rustup.exe'))) { $NoRust = $true }
     if (-not @((UserPath) -split ';' | Where-Object { $_ -ne '' -and (IsOurs $_) })) { $NoPath = $true }

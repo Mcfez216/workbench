@@ -56,6 +56,17 @@ pub struct Problem {
 }
 
 impl Problem {
+    /// One that isn't from a tool's output
+    pub fn error(file: &str, line: u64, message: &str, source: &str, why: Option<String>) -> Self {
+        let at = Place { file: file.into(), line, col: 1 };
+        let notes = why.map(|w| vec![Problem::note(Place { file: String::new(), line: 0, col: 0 }, w)]);
+        Problem { notes, ..Problem::new(at, Error, message, source) }
+    }
+    /// The same one, found while your program ran
+    pub fn while_running(mut self) -> Self {
+        self.runtime = Some(true);
+        self
+    }
     fn new(at: Place, severity: Severity, message: impl Into<String>, source: &str) -> Self {
         Problem { severity: Some(severity), source: Some(source.into()), ..Problem::bare(at, message) }
     }

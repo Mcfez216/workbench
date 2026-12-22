@@ -506,20 +506,23 @@ everything. `MHDE_BACKEND=rust npm start` picks it without rebuilding. You need
 
 | Moved | Still Node |
 |---|---|
-| the server itself, `files.*`, `state.*`, running programs (builds, tests, the judge) with their time limits, reading their output into Problems, terminals (`pty.*`), the visual debugger (`dbg.*`) | settings, deciding what to build and how, the memory view, exercises, git, guides, clangd, mail, IRC, everything else |
+| the server itself, settings, `files.*`, `state.*`, git, the vaults (`guides.*`), clangd and rust-analyzer (`lsp.*`), updates, building, running and testing C, C++ and Rust in every kind of project (`build.*`, `cmake.*`, `ctest.*`, `projects.*`, `rust.*`), the sandbox and its assembly, clang-tidy, cppcheck and formatting, reading a tool's output into Problems, terminals (`pty.*`), the visual debugger (`dbg.*`), exercises, "Build a real thing", drills, the judge, coverage | new projects and libraries, the memory view, the security lab, mail, IRC |
 
-The Node half can ask for things too, across the same pipe: it still works out
-the command for a build, then Rust runs it, shows its output and finds the
-problems in it (`server/run.js` and `backend/src/run.rs`; `server/parse.js` and
-`backend/src/parse.rs`). Terminals are the same: `server/pty.js` picks the shell
-and its environment, `backend/src/terminal.rs` runs it, without the Python
-helper the Node backend needs. A program that prints faster than the window can
-draw is held up, as a real terminal would, so Ctrl+C stops `yes` at once. You can also use that parser on its own, on output
-you saved: `mhde-backend --parse ~/proj < build.log`.
+`backend/src/build/` is the biggest part: `mod.rs` works out what a file
+belongs to (a Cargo, CMake or Makefile project, or nothing), and there's a
+file for each kind. `run.rs` runs the tools, shows their output and
+`parse.rs` finds the problems in it. You can also use that parser on its own,
+on output you saved: `mhde-backend --parse ~/proj < build.log`. A program that
+prints faster than the window can draw is held up, as a real terminal would,
+so Ctrl+C stops `yes` at once.
 
-It goes the other way as well: to debug, Rust asks Node to build the program
-(`dbg.prepare`), then talks to gdb itself (`backend/src/gdb.rs` and
-`debugger.rs`; `server/mi.js` and `debugger.js` in Node).
+What there is to learn is in `backend/learn/`, as TOML you can read and add to:
+the exercises, the projects of "Build a real thing" and the drills. It becomes
+part of the program, and `backend/src/learn/` checks your work against it.
+
+The Node half can ask for things too, across the same pipe: the memory view
+still works out its own command, then Rust runs it and shows its output
+(`server/run.js`), or opens the terminal for it (`server/pty.js`).
 
 To move a group: write it in `backend/src/`, send its methods there in
 `rpc.rs`, and add questions for it to `test/parity.js`, which asks both
