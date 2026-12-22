@@ -60,9 +60,18 @@ function crashTrace(app) {
   spawnSync('cargo', ['build', '--release', '--manifest-path', path.join(app, 'window', 'Cargo.toml')], { env, stdio: 'inherit' });
   const out = path.join(target, 'release');
   fs.copyFileSync(path.join(app, 'window', 'target', 'release', 'WebView2Loader.dll'), path.join(out, 'WebView2Loader.dll'));
-  const r = spawnSync('gdb', ['-batch', '-ex', 'set confirm off', '-ex', 'run', '-ex', 'bt 40', '-ex', 'x/3i $pc', '-ex', 'info registers', '--args', path.join(out, 'mhde.exe'), '--root', app], { env, encoding: 'utf8', timeout: 90000 });
-  const said = (r.stdout + r.stderr).split('\n').filter((l) => !/^\[New Thread|^\[Thread|^warning: /.test(l)).join('\n');
-  note('error', 'the crash', said.slice(-3500));
+  const lines = [];
+  const port = `--remote-debugging-port=${PORT + 1}`;
+  for (const [name, exe, args] of [['installed', path.join(app, 'window', 'target', 'release', 'mhde.exe'), ''], ['installed + port', path.join(app, 'window', 'target', 'release', 'mhde.exe'), port], ['named', path.join(out, 'mhde.exe'), ''], ['named + port', path.join(out, 'mhde.exe'), port]]) {
+    const r = spawnSync(exe, ['--root', app], { cwd: app, encoding: 'utf8', timeout: 10000, env: { ...process.env, RUST_BACKTRACE: '1', ...(args ? { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args } : {}) } });
+    lines.push(`${name}: ${r.error ? r.error.code : r.status === null ? r.signal : r.status.toString(16)} ${(r.stderr || '').slice(0, 300)}`);
+    stopAll();
+  }
+  note('error', 'ways to start it', lines.join('\n'));
+  note('error', 'crash records', ps('Get-WinEvent -FilterHashtable @{LogName="Application"; Id=1000} -MaxEvents 3 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }') || '(none)');
+  const log = path.join(target, 'gdb.txt');
+  spawnSync('gdb', ['-batch', '-ex', 'set confirm off', '-ex', `set logging file ${log.replace(/\\/g, '/')}`, '-ex', 'set logging enabled on', '-ex', 'run', '-ex', 'bt 40', '-ex', 'x/3i $pc', '-ex', 'info registers', '--args', path.join(out, 'mhde.exe'), '--root', app], { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: port }, stdio: 'ignore', timeout: 40000 });
+  note('error', 'the crash', read(log).split('\n').filter((l) => !/^\[New Thread|^\[Thread|^warning: /.test(l)).join('\n').slice(-3500) || '(gdb said nothing)');
 }
 
 (async () => {
