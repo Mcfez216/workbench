@@ -56,7 +56,7 @@ const note = (kind, title, text) => console.log(`::${kind} title=${title.replace
 function crashTrace(app) {
   const target = path.join(os.tmpdir(), 'mhde-named');
   const tools = path.join(app, '..', 'tools');
-  const env = { ...process.env, CARGO_TARGET_DIR: target, CARGO_PROFILE_RELEASE_STRIP: 'none', CARGO_PROFILE_RELEASE_DEBUG: 'line-tables-only', CARGO_HOME: path.join(tools, 'cargo'), RUSTUP_HOME: path.join(tools, 'rustup'), PATH: `${path.join(tools, 'cargo', 'bin')};${path.join(tools, 'w64devkit', 'bin')};${process.env.PATH}` };
+  const env = { ...process.env, CARGO_TARGET_DIR: target, CARGO_PROFILE_RELEASE_STRIP: 'none', CARGO_PROFILE_RELEASE_DEBUG: 'line-tables-only', CARGO_HOME: path.join(tools, 'cargo'), RUSTUP_HOME: path.join(tools, 'rustup'), PATH: [...['llvm-mingw', 'w64devkit', 'cargo'].map((t) => path.join(tools, t, 'bin')), process.env.PATH].join(';') };
   spawnSync('cargo', ['build', '--release', '--manifest-path', path.join(app, 'window', 'Cargo.toml')], { env, stdio: 'inherit' });
   const out = path.join(target, 'release');
   fs.copyFileSync(path.join(app, 'window', 'target', 'release', 'WebView2Loader.dll'), path.join(out, 'WebView2Loader.dll'));

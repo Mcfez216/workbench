@@ -299,11 +299,14 @@ foreach ($pin in $Pins) {
     if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
     Set-Content -Encoding ASCII -Path $stamp -Value $pin.File
 }
-# Rust links through a program of this name. The first one on PATH wins, over
-# the one that comes with Rust, and these two (in llvm-mingw it's really clang)
-# don't have the libraries Rust asks for: "unable to find library -lgcc_eh".
-foreach ($d in @('llvm-mingw\bin', 'w64devkit\bin')) {
-    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Tools "$d\x86_64-w64-mingw32-gcc.exe")
+# Rust looks for two of its helpers on PATH before using the ones that come
+# with it, and llvm-mingw has its own under the same names. Its gcc is really
+# clang ("unable to find library -lgcc_eh"), and with its dlltool Rust programs
+# that call Windows directly build but crash as they start (0xC0000005).
+# llvm-mingw itself doesn't need them; llvm-dlltool.exe stays.
+foreach ($f in @('llvm-mingw\bin\x86_64-w64-mingw32-gcc.exe', 'w64devkit\bin\x86_64-w64-mingw32-gcc.exe',
+        'llvm-mingw\bin\x86_64-w64-mingw32-dlltool.exe', 'llvm-mingw\bin\dlltool.exe')) {
+    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Tools $f)
 }
 
 # ------------------------------------------------------------------ Rust

@@ -1297,7 +1297,7 @@ async function test(name, fn) {
     assert.match(ps, /scripts\\rust\.js build[\s\S]*\$program = \$RustWindow[\s\S]*MakeLink \(Join-Path \$StartMenu "\$AppName\.lnk"\) \$program \$programArg/);
     assert.match(ps, /MakeLink \$fallback \$electron \$appArg/);
     assert.match(ps, /\/MIR \/XD [^\n]*\(Join-Path \$App 'window\\target'\)/);
-    assert.match(ps, /'llvm-mingw\\bin', 'w64devkit\\bin'\)[\s\S]{0,120}Remove-Item[^\n]*x86_64-w64-mingw32-gcc\.exe/, 'Rust links with its own gcc');
+    for (const f of ['llvm-mingw\\bin\\x86_64-w64-mingw32-gcc.exe', 'llvm-mingw\\bin\\x86_64-w64-mingw32-dlltool.exe', 'llvm-mingw\\bin\\dlltool.exe']) assert.ok(ps.includes(`'${f}'`), `Rust doesn't pick up ${f}`);
     // Rust: rustup-init from rust-lang.org over https, checked against its .sha256, and optional
     assert.match(ps, /\$rustupFrom = 'https:\/\/static\.rust-lang\.org\/rustup\/dist\/x86_64-pc-windows-gnu\/rustup-init\.exe'/);
     assert.match(ps, /"\$rustupFrom\.sha256"[\s\S]*isn't the file rust-lang\.org published[\s\S]*Rust didn't install/);

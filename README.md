@@ -515,7 +515,7 @@ modules keep in memory (settings, above all) has to wait until they've moved.
 
 ### The Rust window
 
-`window/` is a small program (`mhde`, a few MB) that starts the Rust backend and
+`window/` is a small program (`mhde`, under 3 MB) that starts the Rust backend and
 shows its page in the web view the system already has: WebView2 on Windows,
 WebKitGTK on Linux. It replaces `main.js` and Electron's 100 MB. You need Rust
 1.92 or newer, and on Linux `sudo apt install libwebkit2gtk-4.1-dev pkg-config`.
