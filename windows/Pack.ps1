@@ -12,6 +12,11 @@
 #                                     this many files and trips on long paths
 param([Parameter(Mandatory = $true)][string]$Out)
 $ErrorActionPreference = 'Stop'
+# GitHub shows this beside the run
+trap {
+    Write-Host "::error title=Packing the download::$($_.Exception.Message -replace '\r?\n', '%0A') (Pack.ps1 line $($_.InvocationInfo.ScriptLineNumber))"
+    exit 1
+}
 
 $Repo = Split-Path -Parent $PSScriptRoot
 $Root = Join-Path $env:LOCALAPPDATA 'CppPathWorkbenchNative'
@@ -38,8 +43,12 @@ foreach ($f in @('backend\target\release\mhde-backend.exe', 'window\target\relea
 $env:RUSTUP_HOME = Join-Path $Tools 'rustup'
 $env:CARGO_HOME = Join-Path $Tools 'cargo'
 $env:Path = "$(Join-Path $Tools 'cargo\bin');$env:Path"
-& (Join-Path $Tools 'node\node.exe') (Join-Path $Repo 'scripts\rust-licenses.js') (Join-Path $copy 'THIRD-PARTY-RUST.txt') x86_64-pc-windows-gnu
-if ($LASTEXITCODE -ne 0) { throw 'collecting the licences failed' }
+# (its messages kept for the error; cmd joins the two outputs, since this
+# PowerShell takes anything a program writes to stderr for a failure)
+$node = Join-Path $Tools 'node\node.exe'
+$said = & cmd.exe /c "`"`"$node`" `"$(Join-Path $Repo 'scripts\rust-licenses.js')`" `"$(Join-Path $copy 'THIRD-PARTY-RUST.txt')`" x86_64-pc-windows-gnu 2>&1`""
+if ($LASTEXITCODE -ne 0) { throw "collecting the licences failed (exit $LASTEXITCODE): $($said | Select-Object -Last 15 | Out-String)" }
+Write-Host $said
 
 & $tar -a -cf (Join-Path $top 'app.zip') -C $copy '.'
 if ($LASTEXITCODE -ne 0) { throw "tar exit $LASTEXITCODE" }
@@ -48,5 +57,5 @@ Copy-Item (Join-Path $Repo 'windows\Install-Native.ps1'), (Join-Path $Repo 'wind
 $zip = Join-Path $Out 'MHDE-Windows.zip'
 & $tar -a -cf $zip -C $top 'app.zip' 'windows' 'Install on Windows (no WSL).cmd'
 if ($LASTEXITCODE -ne 0) { throw "tar exit $LASTEXITCODE" }
-Remove-Item -Recurse -Force $stage
+& cmd.exe /c rd /s /q $stage      # Remove-Item gives up on long paths
 Write-Host "$zip ($([math]::Round((Get-Item $zip).Length / 1MB)) MB)"
