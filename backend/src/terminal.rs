@@ -212,6 +212,16 @@ impl Terminals {
         opened
     }
 
+    /// A terminal for a program that something else starts (the debugger does):
+    /// its id, and its device
+    pub fn open_for_program(self: &Arc<Self>, title: String, env: BTreeMap<String, String>) -> (String, Option<String>) {
+        let script = r#"printf "(The program you are debugging reads and writes here.)\n"; exec sleep 2147483647"#;
+        let argv = ["/bin/sh", "-c", script].map(String::from).to_vec();
+        let cwd = crate::paths::text(&crate::paths::home());
+        let o = self.open(Open { cwd, title, argv, rows: 24.0, cols: 80.0, env, watch: false, want_tty: true });
+        (o.id, o.tty.and_then(|t| t.as_str().map(String::from)))
+    }
+
     fn printed(&self, all: &mut All, id: u64, text: &str) {
         let Some(t) = all.open.get_mut(&id) else { return };
         t.output += text;

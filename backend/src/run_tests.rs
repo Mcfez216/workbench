@@ -32,6 +32,15 @@ mod programs {
     }
 
     #[tokio::test]
+    async fn stdout_then_stderr_stay_in_that_order() {
+        for _ in 0..100 {
+            let p = serde_json::from_value(sh("echo one; echo two >&2", json!({}))).unwrap();
+            let done = Runs::default().stream(p, &Windows::default(), |_: &[String]| {}).await;
+            assert_eq!(done.output.as_deref(), Some("one\ntwo\n"));
+        }
+    }
+
+    #[tokio::test]
     async fn a_lot_each_way_at_once() {
         // more than a pipe holds, in and out: neither side may wait for the other
         let big = "x".repeat(MB);

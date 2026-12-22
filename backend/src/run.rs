@@ -147,10 +147,10 @@ async fn execute(p: Program, listed: &mut Listed<'_>, mut on: impl FnMut(Event))
     // Over when it has ended *and* both outputs are closed
     while status.is_none() || out.open || err.open {
         let mut stop = None;
+        // In this order, not a random one. Stopping comes before output, which
+        // may never end; and what was printed to stdout before stderr stays so.
         tokio::select! {
-            text = out.read(), if out.open => on(Event::Out(text)),
-            text = err.read(), if err.open => on(Event::Err(text)),
-            s = child.wait(), if status.is_none() => status = Some(s?),
+            biased;
             s = listed.stopped.recv() => stop = s,
             () = sleep(limit.unwrap_or_default().saturating_sub(started.elapsed())), if limit.is_some() && !timed_out => {
                 timed_out = true;
@@ -159,6 +159,9 @@ async fn execute(p: Program, listed: &mut Listed<'_>, mut on: impl FnMut(Event))
             }
             // Something it started has left the group and kept its output open
             () = sleep(give_up.map_or(LINGER, |t| t.saturating_duration_since(Instant::now()))), if give_up.is_some() => break,
+            text = out.read(), if out.open => on(Event::Out(text)),
+            text = err.read(), if err.open => on(Event::Err(text)),
+            s = child.wait(), if status.is_none() => status = Some(s?),
         }
         if let Some(how) = stop {
             signal(&mut child, pid, how);

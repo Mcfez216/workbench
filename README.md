@@ -38,7 +38,7 @@ everything when you update. MHDE and the Kernel Path Workbench install side by s
 
 | Part | What it does |
 |---|---|
-| **Editor** | CodeMirror with the vault's C/C++ style (4 spaces, a mark after column 100, like `cpp-path.lua`; tabs and trailing spaces show up). clangd for completion, errors as you type, hover, go to definition (F12), references, rename, and **format** (Ctrl+Shift+O, clang-format through clangd). **Vim** keys by default with the same commands as `cpp-path.lua`; Standard or Emacs keys in Settings. |
+| **Editor** | CodeMirror with the vault's C/C++ style (4 spaces, like `cpp-path.lua`, and its line after column 100 if you turn it on in Settings; tabs and trailing spaces show up). clangd for completion, errors as you type, hover, go to definition (F12), references, rename, and **format** (Ctrl+Shift+O, clang-format through clangd). **Vim** keys by default with the same commands as `cpp-path.lua`; Standard or Emacs keys in Settings. |
 | **Start screen** | What you see with nothing open: the C / C++ switch, New project / New file / Open, your recent files and folders, and your vaults. Help → Start screen opens it as a tab. |
 | **Command palette** | Ctrl+Shift+P: every command the menus have, found by typing a few letters, with its key beside it. |
 | **Toolbar** | The C / C++ switch, New ▾, Open, Save, Build, Run, Debug, Test, Sandbox, Judge, Guides, Commands. View → Show/hide toolbar. |
@@ -486,7 +486,7 @@ everything. `MHDE_BACKEND=rust npm start` picks it without rebuilding. You need
 
 | Moved | Still Node |
 |---|---|
-| the server itself, `files.*`, `state.*`, running programs (builds, tests, the judge) with their time limits, reading their output into Problems, terminals (`pty.*`) | settings, deciding what to build and how, debugger, exercises, git, guides, clangd, mail, IRC, everything else |
+| the server itself, `files.*`, `state.*`, running programs (builds, tests, the judge) with their time limits, reading their output into Problems, terminals (`pty.*`), the visual debugger (`dbg.*`) | settings, deciding what to build and how, the memory view, exercises, git, guides, clangd, mail, IRC, everything else |
 
 The Node half can ask for things too, across the same pipe: it still works out
 the command for a build, then Rust runs it, shows its output and finds the
@@ -496,6 +496,10 @@ and its environment, `backend/src/terminal.rs` runs it, without the Python
 helper the Node backend needs. A program that prints faster than the window can
 draw is held up, as a real terminal would, so Ctrl+C stops `yes` at once. You can also use that parser on its own, on output
 you saved: `mhde-backend --parse ~/proj < build.log`.
+
+It goes the other way as well: to debug, Rust asks Node to build the program
+(`dbg.prepare`), then talks to gdb itself (`backend/src/gdb.rs` and
+`debugger.rs`; `server/mi.js` and `debugger.js` in Node).
 
 To move a group: write it in `backend/src/`, send its methods there in
 `rpc.rs`, and add questions for it to `test/parity.js`, which asks both

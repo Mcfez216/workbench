@@ -9,9 +9,11 @@
 //!
 //! Reading order: `rpc` (messages in and out), `state` (the smallest group of
 //! methods), `files`, `http`, `node`, `parse`, `run`,
-//! `terminal`.
+//! `terminal`, `gdb`, `debugger`.
 
+mod debugger;
 mod files;
+mod gdb;
 mod http;
 mod node;
 mod parse;
@@ -100,7 +102,8 @@ async fn run() -> Result<(), String> {
     let terminals = terminal::Terminals::new(windows.clone());
     let mut node = node::Node::start(&o.node, &o.root, windows.clone(), runs.clone(), terminals.clone()).await?;
     let state = Arc::new(state::State::open(paths::data_dir().join("state.json")));
-    let app = Arc::new(rpc::App { windows, node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone() });
+    let debugger = debugger::Debugger::new(windows.clone(), terminals.clone(), node.sender());
+    let app = Arc::new(rpc::App { windows, debugger: debugger.clone(), node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone() });
 
     let server = http::router(app.clone(), o.root.join("web"), origin.clone(), token.clone());
     tokio::spawn(async move { axum::serve(listener, server).await });
@@ -121,6 +124,7 @@ async fn run() -> Result<(), String> {
         why = app.windows.all_closed() => println!("{why}"),
     }
     state.save_now();
+    debugger.stop().await;
     terminals.stop_all();
     runs.stop_all().await;
     node.stop().await;

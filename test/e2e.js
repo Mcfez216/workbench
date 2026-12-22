@@ -95,11 +95,16 @@ async function main() {
       await page.keyboard.press('Escape');
     });
 
-    await step('a C++ file opens with the vault\'s style: C++, 4 spaces, the column-100 mark', async () => {
+    await step('a C++ file opens with the vault\'s style: C++, 4 spaces, no line at column 100 unless you turn it on', async () => {
       await openTree('examples', '03_square.cpp');
       const txt = await page.locator('.tab-page.active .cm-content').innerText();
       assert.match(txt, /square\(i\)/);
-      assert.ok(await page.locator('.tab-page.active .cm-editor.cpp-ruler').count(), 'ruler');
+      // the line at column 100 is only there if you ask for it
+      const mark = () => page.locator('.tab-page.active .cm-line').first().evaluate((el) => getComputedStyle(el).backgroundImage);
+      assert.strictEqual(await mark(), 'none');
+      await page.evaluate(() => document.documentElement.classList.add('column-mark'));
+      assert.match(await mark(), /gradient/);
+      await page.evaluate(() => document.documentElement.classList.remove('column-mark'));
       assert.match(await status(), /C\+\+/);
       const ed = page.locator('.tab-page.active .cm-content');
       await ed.click();

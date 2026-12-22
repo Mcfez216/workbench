@@ -27,6 +27,7 @@ const askRust = (m, p, onPart) => new Promise((resolve, reject) => {
   asked.set(ask, { resolve, reject, onPart });
   out.write(JSON.stringify({ ask, m, p }) + '\n');
 });
+api.register('dbg.prepare', require('./debugger').prepare);
 require('./pty').useRust(askRust);
 require('./run').useRust(askRust);
 function incoming(line) {

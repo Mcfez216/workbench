@@ -5,9 +5,14 @@
 
 const { spawn } = require('child_process');
 
+// gdb writes some bytes of é or Ж as they are and some as \237, so its output is
+// read as bytes (latin1), and put together as UTF-8 once the \237s are undone
+const text = (bytes) => Buffer.from(bytes, 'latin1').toString('utf8');
+
 function miParse(s) {
   // MI values: "c-string" | {k=v,...} | [v,...] | [k=v,...]
   let i = 0;
+  // s has one character per byte (see text)
   const str = () => {
     let out = '';
     i++;
@@ -20,7 +25,7 @@ function miParse(s) {
       i++;
     }
     i++;
-    return out;
+    return text(out);
   };
   const val = () => {
     if (s[i] === '"') return str();
@@ -67,11 +72,14 @@ class Gdb {
     this.token = 1;
     this.waiting = new Map();
     this.stopWaiters = [];
+    this.p.stdout.setEncoding('latin1');
     this.p.stdout.on('data', (b) => { this.buf += b; let k; while ((k = this.buf.indexOf('\n')) >= 0) { this.line(this.buf.slice(0, k).replace(/\r$/, '')); this.buf = this.buf.slice(k + 1); } });
-    this.p.on('error', () => {});
+    const answerAll = (why) => { for (const w of this.waiting.values()) w.reject(new Error(why)); this.waiting.clear(); };
+    this.p.stdin.on('error', () => { /* gone */ });
+    this.p.on('error', (e) => answerAll(`couldn't run ${this.p.spawnfile} (${e.message}). Is it installed?`));
     this.p.stderr.on('data', (b) => { if (this.opts.onStream) this.opts.onStream(String(b)); });
     this.p.on('exit', () => {
-      if (this.opts.onExit) this.opts.onExit(); for (const w of this.waiting.values()) w.reject(new Error('gdb stopped')); this.waiting.clear(); for (const w of this.stopWaiters) w({ reason: 'gdb-exited' }); this.stopWaiters = []; });
+      if (this.opts.onExit) this.opts.onExit(); answerAll('gdb stopped'); for (const w of this.stopWaiters) w({ reason: 'gdb-exited' }); this.stopWaiters = []; });
   }
   line(l) {
     const r = /^(\d+)\^(done|error|running|connected|exit)(?:,(.*))?$/.exec(l);
@@ -89,7 +97,7 @@ class Gdb {
     if (as) { if (this.opts.onRecord) this.opts.onRecord(as[1], as[2] ? miParse(as[2]) : {}, l); return; }
     const cs = /^[~&]"(.*)"$/.exec(l);
     if (cs) { if (this.opts.onStream) this.opts.onStream(miParse(`x="${cs[1]}"`).x); return; }
-    if (l && !/^\(gdb\)/.test(l) && !/^@/.test(l) && !/^\d*\^/.test(l) && this.opts.onTarget) this.opts.onTarget(l + '\n');
+    if (l && !/^\(gdb\)/.test(l) && !/^@/.test(l) && !/^\d*\^/.test(l) && this.opts.onTarget) this.opts.onTarget(text(l) + '\n');
     else if (/^@"(.*)"$/.test(l) && this.opts.onTarget) this.opts.onTarget(miParse(`x="${/^@"(.*)"$/.exec(l)[1]}"`).x);
   }
   cmd(c) {

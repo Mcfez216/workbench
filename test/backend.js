@@ -758,6 +758,39 @@ async function test(name, fn) {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  if (process.platform !== 'win32') await test('debugger: Pause stops a running program, Stop ends one, and a folder can have any name', async () => {
+    const dir = path.join(HOME, 'Проект é');
+    fs.mkdirSync(dir);
+    const file = path.join(dir, 'busy.c');
+    fs.writeFileSync(file, 'volatile int n;\nint main(void)\n{\n    n = 1;\n    for (;;) n++;\n}\n');
+    await call('dbg.setBreakpoints', { file, lines: [4] });
+    const paused = () => waitFor('dbg.paused', () => true, 60000);
+    let w = paused();
+    assert.ok((await call('dbg.start', { file })).ok);
+    let p = await w;
+    assert.strictEqual(p.file, file, 'gdb escapes half of a Ж');
+    assert.strictEqual(p.frames[0].library, false);
+    await call('dbg.resume', {});
+    await sleep(300);
+    await assert.rejects(call('dbg.resume', {}), /Pause first/);
+    // set while it runs: takes effect at the next stop
+    await call('dbg.setBreakpoints', { file, lines: [5] });
+    w = paused();
+    assert.strictEqual((await call('dbg.pause')).ok, true);
+    p = await w;
+    assert.deepStrictEqual([p.reason, p.line, p.crashed], ['Paused.', 5, false]);
+    w = paused(); await call('dbg.resume', {}); p = await w;
+    assert.match(p.reason, /breakpoint/);
+    await call('dbg.setBreakpoints', { file, lines: [] });
+    await call('dbg.resume', {});
+    await sleep(200);
+    const running = () => require('child_process').spawnSync('pgrep', ['-x', 'busy']).stdout.length > 0;
+    assert.ok(running());
+    await call('dbg.stop');
+    for (let i = 0; i < 30 && running(); i++) await sleep(100);
+    assert.ok(!running(), 'the program is gone');
+  });
+
   await test('build a real thing: a project, the starter fails, the finished program passes every milestone, install puts it on PATH; Rust too', async () => {
     const tl = await call('tracks.list');
     assert.deepStrictEqual(tl.map((t) => t.id), ['count', 'todo', 'adventure', 'kv', 'jsonq', 'port-caesar', 'port-stats', 'port-rpn']);

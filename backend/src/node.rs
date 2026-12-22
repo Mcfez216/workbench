@@ -16,6 +16,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::oneshot;
 
 use crate::rpc::{Answer, Window, Windows};
 use crate::run::{self, Runs};
@@ -27,10 +28,25 @@ const GONE: &str = "The Node half of the backend has stopped. Your files are saf
 /// request gets a number of ours, and this says whose it was.
 struct Waiting {
     next: u64,
-    /// ours -> (the window, the id it used)
-    from: HashMap<u64, (Window, String)>,
+    from: HashMap<u64, Asker>,
     /// Node's stdin, through a queue. None once Node has stopped.
     pipe: Option<UnboundedSender<String>>,
+}
+
+enum Asker {
+    /// With the id it used
+    Window(Window, String),
+    /// Rust code that needs something Node still does
+    Us(oneshot::Sender<Answer>),
+}
+
+impl Asker {
+    fn answer(self, result: Answer) {
+        match self {
+            Asker::Window(window, id) => window.reply(&id, result),
+            Asker::Us(waiting) => drop(waiting.send(result)),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -38,8 +54,19 @@ pub struct Sender(Arc<Mutex<Waiting>>);
 
 impl Sender {
     pub fn send(&self, window: Window, id: &str, method: &str, params: &str) {
+        self.pass_on(Asker::Window(window, id.to_string()), method, params);
+    }
+
+    /// The same, from Rust code
+    pub async fn ask(&self, method: &str, params: &str) -> Answer {
+        let (tx, rx) = oneshot::channel();
+        self.pass_on(Asker::Us(tx), method, params);
+        rx.await.unwrap_or(Err(GONE.into()))
+    }
+
+    fn pass_on(&self, asker: Asker, method: &str, params: &str) {
         let mut w = self.0.lock().unwrap();
-        let Some(pipe) = &w.pipe else { return window.reply(id, Err(GONE.into())) };
+        let Some(pipe) = &w.pipe else { return asker.answer(Err(GONE.into())) };
         let ours = w.next;
         let method = serde_json::Value::from(method);
         // A closed queue means Node just stopped: stopped() answers this one.
@@ -47,7 +74,7 @@ impl Sender {
         // values, which would cut the message in two.
         let _ = pipe.send(format!("{{\"id\":{ours},\"m\":{method},\"p\":{}}}\n", params.replace(['\n', '\r'], " ")));
         w.next += 1;
-        w.from.insert(ours, (window, id.to_string()));
+        w.from.insert(ours, asker);
     }
 
     fn answer_node(&self, ask: u64, result: Answer) {
@@ -69,8 +96,8 @@ impl Sender {
     fn stopped(&self) {
         let mut w = self.0.lock().unwrap();
         w.pipe = None;
-        for (window, id) in std::mem::take(&mut w.from).into_values() {
-            window.reply(&id, Err(GONE.into()));
+        for asker in std::mem::take(&mut w.from).into_values() {
+            asker.answer(Err(GONE.into()));
         }
     }
 }
@@ -210,8 +237,8 @@ async fn read_answers(mut lines: Lines<BufReader<ChildStdout>>, sender: Sender, 
             continue;
         };
         let asked = sender.0.lock().unwrap().from.remove(&id);
-        if let Some((window, id)) = asked {
-            window.reply(&id, match (msg.e, msg.r) {
+        if let Some(asker) = asked {
+            asker.answer(match (msg.e, msg.r) {
                 (Some(e), _) => Err(e),
                 (None, Some(r)) => Ok(r.to_owned()),
                 (None, None) => Ok(RawValue::NULL.to_owned()),

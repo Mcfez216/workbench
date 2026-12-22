@@ -1,5 +1,5 @@
 // The code editor (CodeMirror 6): one tab per file, the vault's C++ style
-// (4 spaces, a mark at column 100, like cpp-path.lua), standard / Vim /
+// (4 spaces, an optional mark at column 100, like cpp-path.lua), standard / Vim /
 // Emacs keys, clangd for completion, errors, hover, go-to-definition and
 // formatting, and red marks for what a sanitizer caught when it ran.
 
@@ -70,7 +70,7 @@ export function languageFor(file) {
 }
 
 // The vault's style (cpp-path.lua): spaces not tabs, 4 wide, and a mark
-// after column 100. Makefiles need real tabs.
+// after column 100 if Settings has it on. Makefiles need real tabs.
 const codeStyle = (lang) => [
   EditorState.tabSize.of(lang.tabs ? 8 : 4),
   indentUnit.of(lang.tabs ? '\t' : ' '.repeat(lang.indent || 4)),

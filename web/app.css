@@ -239,9 +239,9 @@ html[data-retro="no"] .toast { border-radius: var(--radius); border: 1px solid v
 .cm-gutters { background: var(--gutter-bg) !important; color: var(--gutter-fg) !important; border-right: 1px solid var(--ruler) !important; }
 .cm-activeLineGutter { background: var(--active-line) !important; color: var(--gutter-active) !important; }
 .cm-activeLine { background-color: var(--active-line) !important; }
-/* the vault's column-100 mark (cpp-path.lua: textwidth 100, colorcolumn 101;
+/* the vault's column-100 mark, if you turn it on in Settings (cpp-path.lua: textwidth 100, colorcolumn 101;
    CodeMirror pads lines by 6px) */
-.cpp-ruler .cm-line {
+.column-mark .cpp-ruler .cm-line {
   background-image: linear-gradient(to right, transparent calc(6px + 100ch), var(--ruler) calc(6px + 100ch), var(--ruler) calc(7px + 100ch), transparent calc(7px + 100ch));
 }
 .cm-cursor, .cm-dropCursor { border-left: 2px solid var(--cursor) !important; }

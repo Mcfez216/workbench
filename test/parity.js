@@ -212,6 +212,70 @@ async function terminals(c, cwd) {
   return got;
 }
 
+// The debugger: one session's answers, and what the windows are told
+async function debug(c, w) {
+  const file = path.join(w, 'Проект é', 'dbg.c');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `#include <stdio.h>
+#include <stdlib.h>
+struct pt { int x, y; };
+static int twice(int n)
+{
+    int r = n * 2;
+
+    return r;
+}
+int main(int argc, char **argv)
+{
+    int total = 0;
+    struct pt p = { 1, 2 };
+    char big[600];
+    for (int i = 0; i < 599; i++) big[i] = (char)('a' + i % 26);
+    big[599] = 0;
+    for (int i = 0; i < 3; i++) {
+        total += twice(i + p.x);
+    }
+    printf("%d %d %s\\n", total, argc, argv[argc - 1]);
+    if (argc > 1) abort();
+    return total;
+}
+`);
+  const got = [], told = [];
+  // addresses depend on the environment's size, and ids on what ran before
+  const tidy = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(plain(v, w)).replace(/0x[0-9a-f]+/g, '0x')));
+  c.on((ev, d) => { if (/^dbg\.(started|running|paused|ended|error)$/.test(ev)) told.push([ev, tidy({ ...d, terminal: 0 })]); });
+  const ask = async (m, p) => { const r = await c.call(m, p).catch((e) => ({ threw: e.message })); got.push([m, tidy(p), tidy(r && r.terminal ? { ...r, terminal: 0, runId: 0, output: 0 } : r)]); return r; };
+  const then = async (ev, m, p) => { const w8 = c.waitFor(ev, () => true, 15000).catch((e) => { throw new Error(`${e.message} after ${m} ${JSON.stringify(p)}; before that: ${JSON.stringify(told.slice(-3)).slice(0, 3000)}`); }); await ask(m, p); return w8; };
+  for (const m of ['resume', 'runTo', 'selectFrame', 'evaluate', 'stop', 'pause', 'state']) await ask(`dbg.${m}`, {});
+  await ask('dbg.setBreakpoints', { file, lines: [18, 6, 6, 0, 7] });
+  await ask('dbg.setWatches', { list: ['total', ' ', 'p', 'nope', 'twice(4)', '*(int *)0', 'twice(big)', '1 +', '"q\\"uote"'] });
+  await then('dbg.paused', 'dbg.start', { file, breakpoints: { [file]: [7, 18] } });
+  await ask('dbg.state', {});
+  await ask('dbg.setBreakpoints', { file, lines: [7] });      // 7 has no code: it's really 8
+  await then('dbg.paused', 'dbg.resume', { how: 'step' });
+  await ask('dbg.evaluate', { expr: 'n + 1' }); await ask('dbg.evaluate', { expr: 'zzz' });
+  await then('dbg.paused', 'dbg.selectFrame', { level: 1 });
+  await ask('dbg.evaluate', { expr: 'big' });
+  await then('dbg.paused', 'dbg.setWatches', { list: ['p.y'] });
+  await then('dbg.paused', 'dbg.selectFrame', { level: 0 });
+  await then('dbg.paused', 'dbg.resume', { how: 'continue' });
+  await then('dbg.paused', 'dbg.resume', { how: 'finish' });
+  await ask('dbg.resume', { how: 'finish' }); await ask('dbg.resume', { how: 'sideways' });
+  await ask('dbg.setBreakpoints', { file, lines: [] });
+  await then('dbg.paused', 'dbg.runTo', { file, line: 20 });
+  await then('dbg.paused', 'dbg.resume', { how: 'next' });
+  await then('dbg.ended', 'dbg.resume', {});
+  await ask('dbg.state', {});
+  // again, with arguments and no breakpoints: main first, then the abort
+  await then('dbg.paused', 'dbg.start', { file, args: 'one "two three"' });
+  await then('dbg.paused', 'dbg.resume', {});
+  await then('dbg.ended', 'dbg.stop', {});
+  // a program that doesn't compile
+  fs.writeFileSync(file, 'int main(void) { return nope; }\n');
+  await ask('dbg.start', { file });
+  return [...got.map((g) => ['debugger', ...g]), ...told.map((t) => ['debugger told', ...t])];
+}
+
 (async () => {
   const said = [];
   for (const [name, start] of [['node-side', node.startServer], ['rust-side', rust.startServer]]) {
@@ -223,6 +287,7 @@ async function terminals(c, cwd) {
     }
     answers.push(['mode of run.sh', null, fs.statSync(path.join(w, 'code/run.sh')).mode, fs.statSync(path.join(w, 'copy/run.sh')).mode]);
     for (const t of await terminals(c, w)) answers.push(['terminal', ...t]);
+    answers.push(...await debug(c, w));
     said.push(answers);
     if (name === 'rust-side') {
       // the socket is shut to a page of another origin and to no cookie at all

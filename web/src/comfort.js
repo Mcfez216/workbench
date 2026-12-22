@@ -25,6 +25,7 @@ export function applyComfort(c) {
   root.classList.toggle('reduce-motion', !!k.reduceMotion);
   root.classList.toggle('spacing-relaxed', k.spacing === 'relaxed');
   root.classList.toggle('reading-font', k.readingFont === 'readable');
+  root.classList.toggle('column-mark', !!(c.editor || {}).columnMark);
   setQuiet('settings', !!k.quiet);
   window.dispatchEvent(new CustomEvent('cpw-comfort', { detail: k }));
   scheduleBreakReminder();

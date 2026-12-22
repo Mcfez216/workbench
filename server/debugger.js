@@ -15,6 +15,9 @@
 // report stops there too; a Rust panic stops at rust_panic, and the window
 // shows your line, not the runtime's. Stepping doesn't wander into the
 // standard library.
+//
+// Behind the Rust backend, backend/src/debugger.rs is the debugger; this file
+// then only builds the program and says how to debug it (prepare).
 
 const fs = require('fs');
 const os = require('os');
@@ -89,7 +92,18 @@ async function variables() {
   return (full.variables || []).filter((v) => !/^__/.test(v.name)).map((v) => ({ name: v.name, type: types.get(v.name) || '', value: short(v.value), arg: v.arg === '1' }));
 }
 
+// An expression can call your functions: twice(4). A breakpoint in one would
+// stop inside the watch, and leave the call on the stack; so they're off
+// meanwhile, and a call that crashes is undone (unwindonsignal, in start).
+async function calling(g, fn) {
+  await g.cmd('-break-disable').catch(() => {});
+  try { return await fn(); } finally { await g.cmd('-break-enable').catch(() => {}); }
+}
+
 async function evalAll() {
+  return watches.length ? calling(s.g, evalEach) : [];
+}
+async function evalEach() {
   const out = [];
   for (const expr of watches) {
     try { const r = await s.g.cmd(`-data-evaluate-expression ${mi(expr)}`); out.push({ expr, value: short(r.value) }); }
@@ -164,7 +178,7 @@ async function start({ file, line, root, target, args = '', breakpoints }) {
     gdb: r.gdb, env,
     onRecord: (kind, body) => {
       if (s !== me) return;
-      if (kind === 'stopped') onStopped(body).catch((e) => api.broadcast('dbg.error', { message: e.message }));
+      if (kind === 'stopped') onStopped(body).catch((e) => { if (s === me) api.broadcast('dbg.error', { message: e.message }); });   // (you pressed Stop meanwhile)
       else if (kind === 'running') { me.running = true; api.broadcast('dbg.running', {}); }
     },
     onStream: (text) => { if (s === me && text.trim()) api.broadcast('dbg.console', { text }); },
@@ -173,8 +187,11 @@ async function start({ file, line, root, target, args = '', breakpoints }) {
   });
   try {
     const g = me.g;
+    // without mi-async, gdb doesn't listen while the program runs, and Pause does nothing
+    await g.cmd('-gdb-set mi-async on').catch(() => {});
     await g.cmd('-gdb-set pagination off');
     await g.cmd('-gdb-set confirm off');
+    await g.cmd('-gdb-set unwindonsignal on').catch(() => {});
     await g.cmd('-gdb-set print elements 64');
     await g.cmd('-gdb-set print repeats 10');
     await g.cmd(`-file-exec-and-symbols ${mi(norm(r.exe))}`);
@@ -264,7 +281,7 @@ async function setWatches({ list }) {
 
 async function evaluate({ expr }) {
   needPaused();
-  try { const r = await s.g.cmd(`-data-evaluate-expression ${mi(expr)}`); return { value: short(r.value, 2000) }; }
+  try { const r = await calling(s.g, () => s.g.cmd(`-data-evaluate-expression ${mi(expr)}`)); return { value: short(r.value, 2000) }; }
   catch (e) { return { error: e.message }; }
 }
 
@@ -287,4 +304,11 @@ function init(a) {
   a.onExit.push(() => { if (s) try { s.g.kill(); } catch (e) { /* gone */ } });
 }
 
-module.exports = { init, libraryFrame };
+// For the Rust backend. The environment goes as text: answers have their
+// Windows paths turned to forward slashes, and PATH should keep its own.
+async function prepare(p) {
+  const r = await require('./cmake').debug({ ...p, prepare: true });
+  return r.ok ? { ...r, env: JSON.stringify(process.env) } : r;
+}
+
+module.exports = { init, prepare };
