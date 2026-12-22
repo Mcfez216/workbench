@@ -389,7 +389,7 @@ if ($NoRust) {
 $dirs = @('llvm-mingw\bin', 'llvm-mingw\x86_64-w64-mingw32\bin', 'w64devkit\bin', 'cmake\bin', 'ninja', 'mingit\cmd', 'node', 'cargo\bin') |
     ForEach-Object { Join-Path $Tools $_ } | Where-Object { Test-Path $_ }
 $env:Path = (($dirs + @($env:Path)) -join ';')
-foreach ($t in $(if ($Built) { @() } else { @('node') }) + @('clang++', 'gdb', 'cmake', 'ninja', 'git', 'sh') + $(if ($NoRust) { @() } else { @('rustc', 'cargo') })) {
+foreach ($t in @(if (-not $Built) { 'node' }) + @('clang++', 'gdb', 'cmake', 'ninja', 'git', 'sh') + $(if ($NoRust) { @() } else { @('rustc', 'cargo') })) {
     $c = Get-Command $t -ErrorAction SilentlyContinue
     if ($c) { Write-Host ("found     {0,-8} {1}" -f $t, $c.Source) } else { Warn "$t is missing" }
 }
