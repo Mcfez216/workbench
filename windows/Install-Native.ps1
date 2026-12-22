@@ -392,10 +392,10 @@ $old = Join-Path $Root 'app.old'
 foreach ($p in @($fresh, $old)) { if (Test-Path -LiteralPath $p) { Remove-Item -Recurse -Force -LiteralPath $p } }
 New-Item -ItemType Directory -Force -Path $fresh | Out-Null
 Write-Host 'unpack    the app, ready-made'
-if (Test-Path $tar) {
-    & $tar -xf $ReadyMade -C $fresh
-    if ($LASTEXITCODE -ne 0) { Fail "Unpacking the app failed (tar exit $LASTEXITCODE). Download MHDE-Windows.zip again." }
-} else { Expand-Archive -LiteralPath $ReadyMade -DestinationPath $fresh -Force }
+try {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($ReadyMade, $fresh)
+} catch { Fail "Unpacking the app failed: $($_.Exception.Message)`n    Download MHDE-Windows.zip again, and check there's 2 GB free." }
 foreach ($f in @('package.json', 'web\dist\app.js', 'window\target\release\mhde.exe', 'window\target\release\WebView2Loader.dll', 'backend\target\release\mhde-backend.exe', 'node_modules\electron\dist\electron.exe')) {
     if (-not (Test-Path (Join-Path $fresh $f))) { Fail "$f is missing from the download. An antivirus may have taken it; otherwise download MHDE-Windows.zip again." }
 }

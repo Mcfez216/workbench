@@ -47,7 +47,7 @@ jobs:
             install.log
       - name: Pack the download
         shell: pwsh
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows\Pack.ps1 -Out "$env:RUNNER_TEMP\pack"
+        run: .\windows\Pack.ps1 -Out "$env:RUNNER_TEMP\pack"
       - uses: actions/upload-artifact@v6
         with:
           name: MHDE-Windows
