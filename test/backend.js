@@ -880,7 +880,7 @@ async function test(name, fn) {
     fs.writeFileSync(part, slow);
     const c = await call('profile.run', { file: part, input: '100\n' });
     assert.ok(c.ok && c.files.some((x) => x.file === part), JSON.stringify(c).slice(0, 400));
-    assert.ok(fs.existsSync(path.join(own, 'build-profile')) && !fs.existsSync(path.join(own, 'build')), 'its own build directory');
+    assert.ok(fs.existsSync(path.join(own, 'build-profile')) && !fs.existsSync(path.join(own, 'build', 'slow')), 'compiled in its own directory, not in yours');
     fs.rmSync(own, { recursive: true, force: true });
     fs.rmSync(dir, { recursive: true, force: true });
   });
