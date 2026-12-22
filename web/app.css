@@ -825,8 +825,8 @@ html[data-pixel="yes"] .explain .ex-title { font-weight: normal; }
 .explain .ex-label { opacity: 0.7; }
 .explain.compact { margin-left: 3ch; }
 .problems li > .explain { margin-right: 1ch; }
-.explain-toggle { flex: none; background: var(--button-bg); color: var(--button-fg); border: 0; padding: 0 0.8ch; margin-left: 0.5ch; }
-.explain-toggle[aria-expanded="true"], .explain-toggle:hover { background: var(--button-focus-bg); color: var(--button-focus-fg); }
+.explain-toggle, .problems button.explain-toggle { flex: none; width: auto; background: var(--button-bg); color: var(--button-fg); border: 0; padding: 0 0.8ch; margin-left: 0.5ch; }
+.explain-toggle[aria-expanded="true"], .explain-toggle:hover, .problems button.explain-toggle:hover { background: var(--button-focus-bg); color: var(--button-focus-fg); }
 
 /* ------------------------------------------------------------------ exercises */
 .ex-row { gap: 0.8ch; }
@@ -1103,3 +1103,67 @@ html[data-era="classic"] .tab.active { font-weight: bold; box-shadow: inset 1px 
 html[data-era="classic"] .st-item { box-shadow: inset 1px 1px 0 #808080, inset -1px -1px 0 #fff; margin: 1px; }
 html[data-era="classic"] ::-webkit-scrollbar { width: 16px; height: 16px; }
 html[data-era="classic"] ::-webkit-scrollbar-thumb { box-shadow: var(--up); }
+
+/* ------------------------------------------------------------------ stop */
+.tb-btn:disabled { opacity: 0.45; cursor: default; }
+.tb-btn:disabled:hover { background: none; color: inherit; }
+.tb-btn.running, html[data-retro="yes"] .tb-btn.running { background: var(--error); color: var(--on-bright); }
+.tb-btn.running .tb-icon, html[data-retro="yes"] .tb-btn.running .tb-icon { color: inherit; font-weight: bold; }
+
+/* ------------------------------------------------------------------ profiler */
+.cm-prof-gutter { font-size: 0.8em; }
+.cm-prof-gutter .cm-gutterElement { text-align: right; padding: 0 0.4ch; }
+.cm-prof-own { color: var(--warn); }
+.cm-prof-own.heat-3 { color: var(--error); font-weight: bold; }
+.cm-prof-all { opacity: 0.6; }
+.cm-prof-heat1 { background: color-mix(in srgb, var(--warn) 9%, transparent); }
+.cm-prof-heat2 { background: color-mix(in srgb, var(--warn) 20%, transparent); }
+.cm-prof-heat3 { background: color-mix(in srgb, var(--error) 24%, transparent); }
+.prof-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.prof-col { overflow: auto; min-width: 0; }
+.prof-col + .prof-col { border-left: 1px solid var(--panel-border); }
+.prof-row { display: flex; gap: 1ch; align-items: center; min-width: 0; }
+.prof-row > span { white-space: nowrap; }
+.prof-row > span:nth-child(3) { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.prof-where { margin-left: auto; padding-left: 1ch; overflow: hidden; text-overflow: ellipsis; flex: 0 2 auto; }
+.prof-bar { width: 12ch; height: 0.7em; position: relative; flex: none; background: color-mix(in srgb, currentColor 12%, transparent); }
+.prof-bar span { position: absolute; left: 0; top: 0; height: 100%; }
+.prof-all { background: color-mix(in srgb, var(--warn) 35%, transparent); }
+.prof-own { background: var(--warn); }
+.prof-bar.heat-3 .prof-own { background: var(--error); }
+
+/* ------------------------------------------------------------------ ownership */
+.own-body { flex: 1; min-height: 0; overflow: auto; background: var(--editor-bg); color: var(--editor-fg); padding: 0 1ch 2em; }
+.own-legend { display: flex; flex-wrap: wrap; gap: 0.3em 2.5ch; padding: 0.6em 0; }
+.own-key { display: inline-flex; align-items: stretch; gap: 0.6ch; }
+.own-key .own-lane { --c: var(--editor-fg); }
+.own-fn { margin: 0.4em 0 1.4em; }
+.own-title { color: var(--syn-heading); font-size: 1em; margin: 0.6em 0; }
+.own-title code { color: inherit; }
+.own-row { display: grid; grid-template-columns: 5ch calc(var(--lanes) * 2.6ch) var(--code) minmax(34ch, 1fr); column-gap: 1ch; line-height: 1.5; cursor: pointer; }
+.own-error .own-row { grid-template-columns: 5ch var(--code) minmax(34ch, 1fr); }
+.own-row:hover { background: color-mix(in srgb, var(--editor-fg) 7%, transparent); }
+.own-no { text-align: right; }
+.own-code { white-space: pre; font: inherit; background: none; padding: 0; overflow: hidden; text-overflow: ellipsis; }
+.own-notes { display: flex; flex-direction: column; white-space: normal; max-width: 90ch; }
+.own-note { border-left: 3px solid var(--c, var(--gutter-fg)); padding-left: 1ch; }
+.own-note.is-error { --c: var(--error); color: var(--error); }
+.own-note code { background: none; padding: 0; color: var(--c, inherit); font: inherit; }
+.own-note.is-error code { color: inherit; }
+.own-more { margin: 0.6em 0 0 4ch; }
+.own-names { cursor: default; align-items: end; }
+.own-names:hover { background: none; }
+.own-lanes { display: flex; align-items: stretch; }
+.own-name { width: 2.6ch; flex: none; writing-mode: vertical-rl; transform: rotate(180deg); background: none; border: 0; padding: 0.3em 0; color: var(--c); font: inherit; text-align: left; max-height: 14ch; overflow: hidden; }
+.own-name.on { text-decoration: underline; }
+.own-name:hover, .own-name:focus-visible { background: color-mix(in srgb, var(--editor-fg) 12%, transparent); }
+.own-lane { width: 2.6ch; min-height: 1.5em; flex: none; position: relative; text-align: center; color: var(--c); }
+.own-lane::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 0; transform: translateX(-50%); }
+.own-lane.owned::before { width: 0.7ch; background: var(--c); }
+.own-lane.ref::before { width: 2px; background: var(--c); }
+.own-lane.partly::before { width: 0.35ch; background: color-mix(in srgb, var(--c) 60%, transparent); }
+.own-lane.maybe::before { width: 0.7ch; background: repeating-linear-gradient(0deg, var(--c) 0 3px, transparent 3px 7px); opacity: 0.7; }
+.own-lane.owned.lent-shared::before { background: repeating-linear-gradient(45deg, var(--c) 0 2px, transparent 2px 5px); outline: 1px solid var(--c); }
+.own-lane.lent-exclusive::before { background: none !important; outline: 1px dashed var(--c); }
+.own-lane.dim, .own-name.dim { opacity: 0.18; }
+.own-lane b { position: relative; background: var(--editor-bg); padding: 0 0.1ch; font-weight: bold; }

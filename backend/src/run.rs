@@ -28,6 +28,8 @@ use crate::system::install_hint;
 const MB: usize = 1024 * 1024;
 /// More output than this is neither shown nor kept
 const MAX_TEXT: usize = 4 * MB;
+/// After asking a program to stop: how long it has
+const PATIENCE: Duration = Duration::from_secs(2);
 /// After stopping a program: how long its output may stay open
 const LINGER: Duration = Duration::from_secs(2);
 
@@ -45,12 +47,15 @@ struct Program {
     env: HashMap<String, String>,
     input: Option<String>,
     timeout_ms: Option<f64>,
+    /// Told its process number once it runs
+    #[cfg_attr(test, serde(skip))]
+    started: Option<Box<dyn FnOnce(u32) + Send>>,
 }
 
 impl Program {
     fn new(cmd: &str, args: Vec<String>, cwd: &Path) -> Self {
         let env = whole_env().into_iter().collect();
-        Program { cmd: cmd.into(), args, cwd: paths::text(cwd), env, input: None, timeout_ms: None }
+        Program { cmd: cmd.into(), args, cwd: paths::text(cwd), env, input: None, timeout_ms: None, started: None }
     }
 }
 
@@ -91,6 +96,12 @@ impl Stream {
     /// Stop it after this many milliseconds
     pub fn limit(mut self, ms: f64) -> Self {
         self.program.timeout_ms = Some(ms);
+        self
+    }
+    /// Call this with its process number once it runs
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn on_start(mut self, f: impl FnOnce(u32) + Send + 'static) -> Self {
+        self.program.started = Some(Box::new(f));
         self
     }
 }
@@ -144,6 +155,8 @@ struct Ended {
     code: Option<u32>,
     signal: Option<i32>,
     timed_out: bool,
+    /// By you
+    stopped: bool,
     ms: f64,
 }
 
@@ -151,8 +164,12 @@ struct Ended {
 #[derive(Default)]
 pub struct Runs {
     next: AtomicU64,
-    going: Mutex<HashMap<u64, UnboundedSender<Stop>>>,
+    /// With its title, if it's shown in the Build panel
+    going: Mutex<HashMap<u64, Going>>,
 }
+
+/// How to stop it, and its title
+type Going = (UnboundedSender<Stop>, Option<String>);
 
 /// Takes a program off the list when it goes out of scope, however that happens
 struct Listed<'a> {
@@ -169,23 +186,34 @@ impl Drop for Listed<'_> {
 }
 
 impl Runs {
-    fn list(&self) -> Listed<'_> {
+    fn list(&self, title: Option<String>) -> Listed<'_> {
         let (stop, stopped) = unbounded_channel();
         let id = self.next.fetch_add(1, Relaxed) + 1;
-        self.going.lock().unwrap().insert(id, stop.clone());
+        self.going.lock().unwrap().insert(id, (stop.clone(), title));
         Listed { runs: self, id, stop, stopped }
     }
 
-    /// `build.cancel`: whether there was anything to stop
+    /// `build.running`: what the Stop button would stop
+    pub fn running(&self) -> Answer {
+        let going = self.going.lock().unwrap();
+        answer(going.iter().filter_map(|(id, (_, title))| Some(json!({ "runId": id.to_string(), "title": title.as_ref()? }))).collect::<Vec<_>>())
+    }
+
+    /// `build.cancel`: whether there was anything to stop. Without a runId:
+    /// everything that's shown.
     pub fn cancel(&self, params: &str) -> Answer {
         let v: Value = serde_json::from_str(params).map_err(|e| format!("build.cancel: {e}"))?;
         let going = self.going.lock().unwrap();
-        answer(rpc::id(&v["runId"]).and_then(|id| going.get(&id)).is_some_and(|stop| stop.send(Stop::Term).is_ok()))
+        if v["runId"].is_null() {
+            let shown = going.values().filter(|(_, title)| title.is_some());
+            return answer(shown.filter(|(stop, _)| stop.send(Stop::Term).is_ok()).count() > 0);
+        }
+        answer(rpc::id(&v["runId"]).and_then(|id| going.get(&id)).is_some_and(|(stop, _)| stop.send(Stop::Term).is_ok()))
     }
 
     /// The app is closing: nothing it started stays behind
     pub async fn stop_all(&self) {
-        for stop in self.going.lock().unwrap().values() {
+        for (stop, _) in self.going.lock().unwrap().values() {
             let _ = stop.send(Stop::Kill);
         }
         let until = Instant::now() + LINGER;
@@ -209,6 +237,9 @@ async fn execute(p: Program, listed: &mut Listed<'_>, mut on: impl FnMut(Event))
     cmd.creation_flags(0x0800_0000); // no console window
     let mut child = cmd.spawn()?;
     let pid = child.id();
+    if let (Some(started), Some(pid)) = (p.started, pid) {
+        started(pid);
+    }
 
     // A task of its own: a program that writes a lot before it reads would
     // otherwise wait for us while we wait for it
@@ -224,6 +255,7 @@ async fn execute(p: Program, listed: &mut Listed<'_>, mut on: impl FnMut(Event))
     let mut timed_out = false;
     let mut status: Option<ExitStatus> = None;
     let mut give_up: Option<Instant> = None;
+    let mut asked: Option<Instant> = None;
 
     // Over when it has ended *and* both outputs are closed
     while status.is_none() || out.open || err.open {
@@ -238,6 +270,8 @@ async fn execute(p: Program, listed: &mut Listed<'_>, mut on: impl FnMut(Event))
                 on(Event::TimedOut);
                 stop = Some(Stop::Kill);
             }
+            // It was asked to stop, and hasn't
+            () = sleep(asked.map_or(PATIENCE, |t| t.saturating_duration_since(Instant::now()))), if asked.is_some() && give_up.is_none() => stop = Some(Stop::Kill),
             // Something it started has left the group and kept its output open
             () = sleep(give_up.map_or(LINGER, |t| t.saturating_duration_since(Instant::now()))), if give_up.is_some() => break,
             text = out.read(), if out.open => on(Event::Out(text)),
@@ -248,11 +282,13 @@ async fn execute(p: Program, listed: &mut Listed<'_>, mut on: impl FnMut(Event))
             signal(&mut child, pid, how);
             if how == Stop::Kill {
                 give_up.get_or_insert(Instant::now() + LINGER);
+            } else {
+                asked.get_or_insert(Instant::now() + PATIENCE);
             }
         }
     }
     let (code, signal) = ending(status);
-    Ok(Ended { code, signal, timed_out, ms: started.elapsed().as_secs_f64() * 1000.0 })
+    Ok(Ended { code, signal, timed_out, stopped: asked.is_some(), ms: started.elapsed().as_secs_f64() * 1000.0 })
 }
 
 #[cfg(unix)]
@@ -263,8 +299,14 @@ fn signal(_: &mut Child, pid: Option<u32>, how: Stop) {
         let _ = kill_process_group(group, signal); // an error: already gone
     }
 }
-#[cfg(not(unix))]
-fn signal(child: &mut Child, _: Option<u32>, _: Stop) {
+#[cfg(windows)]
+fn signal(child: &mut Child, pid: Option<u32>, _: Stop) {
+    // what it started too: stopping ninja alone would leave its compilers going
+    if let Some(pid) = pid {
+        let mut kill = std::process::Command::new("taskkill");
+        std::os::windows::process::CommandExt::creation_flags(&mut kill, 0x0800_0000);
+        let _ = kill.args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
     let _ = child.start_kill();
 }
 
@@ -360,6 +402,12 @@ pub struct Streamed {
     pub problems: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     title: Option<String>,
+    /// You pressed Stop
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
+    /// It was over its limit
+    #[serde(skip)]
+    pub timed_out: bool,
     /// For whoever asked: the windows have had it already
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
@@ -417,7 +465,7 @@ impl<F: Fn(&[String])> Panel<'_, F> {
 impl Runs {
     /// `part` gets the lines as they come, if they were asked for
     pub async fn stream(&self, p: Stream, windows: &Windows, part: impl Fn(&[String])) -> Streamed {
-        let mut listed = self.list();
+        let mut listed = self.list((!p.quiet).then(|| p.title.clone().unwrap_or_else(|| p.program.cmd.clone())));
         let Stream { program, title, source, quiet, lines, hint } = p;
         let mut panel = Panel {
             id: listed.id.to_string(),
@@ -443,7 +491,14 @@ impl Runs {
         })
         .await;
 
+        let stopped = ended.as_ref().is_ok_and(|e| e.stopped);
+        let timed_out = ended.as_ref().is_ok_and(|e| e.timed_out);
+        if stopped {
+            panel.show("\n[stopped]\n");
+        }
         let code = match ended {
+            // it may have had time to end well, but it isn't what you asked for
+            Ok(e) if e.stopped && e.code == Some(0) => 143,
             // as a shell counts: 128 + the signal that ended it
             Ok(e) => e.code.unwrap_or_else(|| 128 + e.signal.unwrap_or(9) as u32),
             Err(e) => {
@@ -460,7 +515,7 @@ impl Runs {
                 panel.whole_lines(&last);
             }
         }
-        let mut done = Streamed { run_id: panel.id, code, problems: panel.parser.problems().to_vec(), title, output: None };
+        let mut done = Streamed { run_id: panel.id, code, problems: panel.parser.problems().to_vec(), title, stopped, timed_out, output: None };
         if !quiet {
             windows.event("build.done", &done);
         }
@@ -507,7 +562,7 @@ impl Runs {
             all.push_str(&text[..room]);
             room == text.len()
         }
-        let mut listed = self.list();
+        let mut listed = self.list(None);
         let stop = listed.stop.clone();
         let cmd = p.program.cmd.clone();
         let mut c = Captured::default();

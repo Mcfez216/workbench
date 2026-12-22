@@ -36,6 +36,7 @@ import { fileLanguage } from './lang.js';
 import { bannedFunctions } from './banned.js';
 import { breakpoints } from './bpgutter.js';
 import { coverageExtension } from './covdeco.js';
+import { profileExtension } from './profdeco.js';
 
 let cfg = null;
 export function setConfig(c) {
@@ -484,7 +485,7 @@ export async function openFile(file, { line, col, preview, side } = {}) {
           parent: host, doc: res.text, file, lang,
           onChange: (u) => { tabs.setDirty(id, !u.state.doc.eq(this.savedDoc)); autosaveSoon(this); },
           // breakpoints in the margin, for the files the debugger can stop in
-          extra: [lspCompartment.of([]), ...(lang.code && lang.id !== 'rust' ? [coverageExtension] : []), ...(lang.code ? [breakpoints((lines) => window.dispatchEvent(new CustomEvent('cpw-breakpoints', { detail: { file, lines } })))] : [])],
+          extra: [lspCompartment.of([]), ...(lang.code && lang.id !== 'rust' ? [coverageExtension] : []), ...(lang.code ? [profileExtension] : []), ...(lang.code ? [breakpoints((lines) => window.dispatchEvent(new CustomEvent('cpw-breakpoints', { detail: { file, lines } })))] : [])],
         });
         this.savedDoc = this.view.state.doc;
         if (lang.code) window.dispatchEvent(new CustomEvent('cpw-editor-opened', { detail: { file, view: this.view } }));

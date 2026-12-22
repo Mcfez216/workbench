@@ -100,7 +100,7 @@ impl Builder {
 
     // ---- Cargo --------------------------------------------------------------
 
-    fn cargo(&self, root: &Path, args: &[&str]) -> Result<Stream, String> {
+    pub(super) fn cargo(&self, root: &Path, args: &[&str]) -> Result<Stream, String> {
         need("cargo")?;
         let title = format!("cargo {}", args.join(" "));
         let args = args.iter().copied().chain(["--color=never"]).map(String::from).collect();
@@ -127,7 +127,7 @@ impl Builder {
 
     /// The program to run: the one you picked, the one this file is, or its
     /// package's only one. (its name, where Cargo puts it)
-    async fn program(&self, root: &Path, p: &Params) -> OrAnswer<(String, PathBuf)> {
+    pub(super) async fn program(&self, root: &Path, p: &Params) -> OrAnswer<(String, PathBuf)> {
         let known = self.metadata(root).await;
         let all: &[Program] = known.as_ref().map_or(&[], |m| &m.programs);
         let found = p.target.clone().filter(|t| !t.is_empty()).or_else(|| {

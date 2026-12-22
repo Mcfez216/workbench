@@ -4,6 +4,7 @@
 
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const http = require('http');
 const WebSocket = require('ws');
@@ -116,6 +117,25 @@ async function test(name, fn) {
     const left = require('child_process').spawnSync('pgrep', ['-f', path.join(HOME, '.local', 'share', 'cpp-path-workbench', 'cp-bin', 'forks')], { encoding: 'utf8' }).stdout;
     assert.strictEqual(left, '', 'nothing left running');
     assert.strictEqual(await call('build.cancel', { runId: 'nothing' }), false);
+  });
+
+  if (process.platform !== 'win32') await test('Stop: a build that never ends, and a program that won\'t', async () => {
+    const dir = fs.mkdtempSync(path.join(HOME, 'stop-'));
+    fs.writeFileSync(path.join(dir, 'Makefile'), 'all:\n\tsleep 60\n');
+    fs.writeFileSync(path.join(dir, 'main.c'), 'int main(void) { return 0; }\n');
+    const begun = waitFor('build.start', () => true);
+    const build = call('build.build', { file: path.join(dir, 'main.c') });
+    const run = await begun;
+    assert.ok((await call('build.running')).some((x) => x.runId === run.runId), 'it is on the list');
+    assert.strictEqual(await call('build.cancel', {}), true);
+    const r = await build;
+    assert.ok(r.stopped && r.code !== 0, JSON.stringify(r).slice(0, 300));
+    assert.deepStrictEqual(await call('build.running'), []);
+    // a shell of your own isn't a program to stop
+    const t = await call('pty.open', { cwd: dir, argv: ['/bin/sh'] });
+    assert.strictEqual(await call('pty.stop', { id: t.id }), false);
+    await call('pty.close', { id: t.id });
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   await test('cmake: the project root, first build configures, the File API lists every target', async () => {
@@ -836,6 +856,59 @@ async function test(name, fn) {
     assert.strictEqual(require('child_process').execFileSync(exe, ['-nu'], { input: 'hi\n', encoding: 'utf8' }), '     1  HI\n');
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(own, { recursive: true, force: true });
+  });
+
+  await test('profiler: a program and a CMake project; a quick one says so; one that doesn\'t build says why', async () => {
+    const dir = fs.mkdtempSync(path.join(HOME, 'prof-'));
+    const file = path.join(dir, 'slow.c');
+    const slow = '#include <stdio.h>\n\nint main(void)\n{\n    int rounds = 0;\n    double x = 0;\n    if (scanf("%d", &rounds) != 1)\n        return 1;\n    for (long i = 1; i <= rounds * 1000000L; i++)\n        x += 1.0 / ((double)i * i + x);\n    printf("%f\\n", x);\n    return 0;\n}\n';
+    fs.writeFileSync(file, slow);
+    const r = await call('profile.run', { file, input: '150\n' });
+    assert.ok(r.ok && !r.few, JSON.stringify(r).slice(0, 400));
+    const f = r.files.find((x) => x.file === file);
+    assert.ok((f.lines[9]?.own || 0) + (f.lines[10]?.own || 0) > 80, JSON.stringify(f.lines));
+    assert.strictEqual(r.functions[0].name, 'main');
+    assert.ok((await call('profile.run', { file, input: '0\n' })).few, 'too quick to say');
+    const sb = await call('profile.run', { source: slow, lang: 'c', compiler: 'gcc', std: 'c17', input: '100\n' });
+    assert.ok(sb.ok && sb.files.length, 'the sandbox');
+    fs.writeFileSync(file, 'int main(void) { return x; }\n');
+    const bad = await call('profile.run', { file });
+    assert.ok(!bad.ok && bad.problems.some((x) => /undeclared/.test(x.message)), JSON.stringify(bad).slice(0, 300));
+    const own = fs.mkdtempSync(path.join(os.tmpdir(), 'prof-'));   // not under the folder with the other CMakeLists.txt
+    const part = path.join(own, 'slow.c');
+    fs.writeFileSync(path.join(own, 'CMakeLists.txt'), 'cmake_minimum_required(VERSION 3.16)\nproject(slow C)\nadd_executable(slow slow.c)\n');
+    fs.writeFileSync(part, slow);
+    const c = await call('profile.run', { file: part, input: '100\n' });
+    assert.ok(c.ok && c.files.some((x) => x.file === part), JSON.stringify(c).slice(0, 400));
+    assert.ok(fs.existsSync(path.join(own, 'build-profile')) && !fs.existsSync(path.join(own, 'build')), 'its own build directory');
+    fs.rmSync(own, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  await test('ownership: a lone file, a Cargo project, and what the borrow checker refuses', async () => {
+    const dir = fs.mkdtempSync(path.join(HOME, 'own-'));
+    const file = path.join(dir, 'a.rs');
+    const src = 'fn eat(s: String) -> usize {\n    s.len()\n}\n\nfn main() {\n    let s = String::from("hi");\n    let r = &s;\n    println!("{r}");\n    println!("{}", eat(s));\n}\n';
+    fs.writeFileSync(file, src);
+    const look = (r) => {
+      assert.ok(r.ok, JSON.stringify(r).slice(0, 400));
+      const main = r.functions.find((x) => x.name === 'main');
+      const s = main.variables.findIndex((v) => v.name === 's');
+      assert.strictEqual(main.variables[s].kind, 'owner');
+      assert.ok(main.events.some((e) => e.line === 9 && e.kind === 'moved' && e.variable === s), JSON.stringify(main.events));
+      assert.ok(main.events.some((e) => e.line === 7 && e.kind === 'borrowed'));
+    };
+    look(await call('rust.ownership', { file }));
+    look(await call('rust.ownership', { source: src, std: '2021' }));
+    const c = await call('project.create', { dir, name: 'owner', lang: 'rust', kind: 'exe', git: false });
+    fs.writeFileSync(c.main, src);
+    look(await call('rust.ownership', { file: c.main }));
+    fs.writeFileSync(file, src.replace('eat(s));', 'eat(s));\n    println!("{s}");'));
+    const bad = await call('rust.ownership', { file });
+    assert.ok(!bad.ok && bad.ownership, JSON.stringify(bad).slice(0, 300));
+    assert.strictEqual(bad.errors[0].code, 'E0382');
+    assert.ok(bad.errors[0].labels.some((l) => l.line === 9 && /moved here/.test(l.text)));
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   await test('coverage: one run of a file (with input) marks what ran; a CMake project\'s tests show what they reach', async () => {

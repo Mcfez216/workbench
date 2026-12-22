@@ -18,6 +18,9 @@ import { initDebugger } from './debugger.js';
 import { initTracks } from './tracks.js';
 import { initLibraries } from './libraries.js';
 import { initCoverage } from './coverage.js';
+import { initProfiler } from './profiler.js';
+import { initOwnership } from './ownership.js';
+import { initStop } from './stop.js';
 import { initDrills } from './drills.js';
 import { initAsmCompare } from './asmcompare.js';
 import { initRussian } from './russian.js';
@@ -66,7 +69,7 @@ const MENUS = [
     { cmd: 'view.toolbar' }, { cmd: 'view.sidebar' }, { cmd: 'view.panel' }, { cmd: 'help.start', label: 'Start screen' },
   ] },
   { label: 'Build', hot: 'B', items: [
-    { cmd: 'build.build' }, { cmd: 'build.run' }, { cmd: 'build.runArgs' }, { sep: true }, { cmd: 'debug.start' }, { cmd: 'debug.toggle' }, { cmd: 'debug.clearAll' }, { cmd: 'debug.panel' }, { cmd: 'build.debug' }, { sep: true }, { cmd: 'build.valgrind' }, { cmd: 'build.tsan' }, { cmd: 'coverage.run' }, { sep: true },
+    { cmd: 'build.build' }, { cmd: 'build.run' }, { cmd: 'build.runArgs' }, { cmd: 'build.stop' }, { sep: true }, { cmd: 'debug.start' }, { cmd: 'debug.toggle' }, { cmd: 'debug.clearAll' }, { cmd: 'debug.panel' }, { cmd: 'build.debug' }, { sep: true }, { cmd: 'build.valgrind' }, { cmd: 'build.tsan' }, { cmd: 'coverage.run' }, { cmd: 'profile.run' }, { sep: true },
     { cmd: 'build.configure' }, { cmd: 'build.fresh' }, { cmd: 'build.target' }, { cmd: 'build.pickTarget' }, { sep: true },
     { cmd: 'analyze.tidy' }, { cmd: 'analyze.cppcheck' }, { sep: true },
     { cmd: 'build.nextProblem' }, { cmd: 'build.prevProblem' }, { cmd: 'build.showProblems' },
@@ -78,7 +81,7 @@ const MENUS = [
   { label: 'Learn', hot: 'L', items: [
     { cmd: 'learn.show', label: 'Exercises' }, { cmd: 'exercise.check' }, { cmd: 'learn.progress' }, { sep: true },
     { cmd: 'focus.toggle' }, { cmd: 'focus.break' }, { cmd: 'help.where' }, { sep: true },
-    { cmd: 'memviz.open' }, { cmd: 'learn.compare' }, { cmd: 'learn.drills' }, { cmd: 'learn.russian' }, { cmd: 'help.reference' }, { cmd: 'revise.open' }, { sep: true },
+    { cmd: 'memviz.open' }, { cmd: 'ownership.open' }, { cmd: 'learn.compare' }, { cmd: 'learn.drills' }, { cmd: 'learn.russian' }, { cmd: 'help.reference' }, { cmd: 'revise.open' }, { sep: true },
     { cmd: 'journal.open' }, { cmd: 'test.forFunction' },
   ] },
   { label: 'Security', hot: 'c', items: [
@@ -92,7 +95,7 @@ const MENUS = [
     { cmd: 'git.checkpoint' }, { cmd: 'git.goBack' }, { sep: true }, { cmd: 'git.show', label: 'Status' }, { cmd: 'git.commit' }, { cmd: 'git.log' }, { cmd: 'git.formatPatch' }, { cmd: 'git.refresh' },
   ] },
   { label: 'Tools', hot: 'T', items: [
-    { cmd: 'sandbox.open' }, { cmd: 'sandbox.asm' }, { cmd: 'sandbox.valgrind' }, { cmd: 'memviz.open' }, { sep: true },
+    { cmd: 'sandbox.open' }, { cmd: 'sandbox.asm' }, { cmd: 'sandbox.valgrind' }, { cmd: 'memviz.open' }, { cmd: 'ownership.open' }, { sep: true },
     { cmd: 'term.toggle' }, { cmd: 'term.new' }, { cmd: 'term.close' }, { sep: true },
     { label: 'DOS retro track', submenu: [{ cmd: 'dos.build' }, { cmd: 'dos.run' }, { cmd: 'guides.open', args: ['0.4 DOSBox-X and Open Watcom - The DOS Retro Track'], label: 'Note 0.4: DOSBox-X and Open Watcom' }] },
     { sep: true },
@@ -139,6 +142,7 @@ const TOOLBAR = [
   { sep: true },
   { cmd: 'build.build', label: 'Build', icon: '≡' },
   { cmd: 'build.run', label: 'Run', icon: '►', primary: true },
+  { cmd: 'build.stop', label: 'Stop', icon: '×' },
   { cmd: 'debug.start', label: 'Debug', icon: '☼' },
   { cmd: 'test.all', label: 'Test', icon: '√' },
   { sep: true },
@@ -332,10 +336,11 @@ async function boot() {
   initDesktop();
   initEditorCommands(); initFiles(); initExercises(); initOutline(); initTerminal(); initBuild(); initTests(); initJudge(); initGit(); initGuides(); initNotes(); initRevise();
   await initIrc(); initMail(); initMusic(); initSettings(); initWelcome(); initPalette(); initNewStuff(); initStart();
-  initComfort(); initProgress(); initMemviz(); initDebugger(); initTracks(); initLibraries(); initCoverage(); initDrills(); initAsmCompare(); initRussian(); initCompare(); initReference(); initSecurity(); initHabits(); initUpdates(); appCommands();
+  initComfort(); initProgress(); initMemviz(); initDebugger(); initTracks(); initLibraries(); initCoverage(); initProfiler(); initOwnership(); initDrills(); initAsmCompare(); initRussian(); initCompare(); initReference(); initSecurity(); initHabits(); initUpdates(); appCommands();
   applyComfort(cfg);
   menubar.build(MENUS);
   toolbar.build(TOOLBAR);
+  initStop();
   sidebar.buildHead();
   showLanguage();
   onLanguageChange(() => showLanguage());

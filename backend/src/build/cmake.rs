@@ -187,8 +187,7 @@ impl Builder {
         // Windows: CMake would look for Visual Studio. A build folder keeps
         // what it was made with, so this is only for the first time.
         if system::windows() && (fresh || !is_configured(root)) {
-            let (cpp, c) = (self.toolchain(false, None, None), self.toolchain(true, None, None));
-            args.extend(["-G".into(), "Ninja".into(), format!("-DCMAKE_C_COMPILER={}", c.cc), format!("-DCMAKE_CXX_COMPILER={}", cpp.cc)]);
+            args.extend(self.cmake_tools());
         }
         let title = if fresh { "CMake: fresh configure" } else { "CMake: configure" };
         let r = self.tool(Stream::new("cmake", args, root).title(title).source("cmake")).await;

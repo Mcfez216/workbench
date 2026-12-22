@@ -172,3 +172,27 @@ fn the_device_for_the_debugger() {
     assert!(o.tty.unwrap().as_str().unwrap().starts_with("/dev/"));
     d.terminals.stop_all();
 }
+
+/// As `Builder::run_program` has it
+fn a_program(d: &Desk, command: &str) -> String {
+    let script = format!("trap : INT\n{command}\nprintf '{EXITED}%s]' $?\nread -r _");
+    d.open(&["sh", "-c", &script], json!({ "watch": true }))
+}
+
+#[test]
+fn stopping_a_program_leaves_what_it_said() {
+    let mut d = Desk::new();
+    for (command, status) in [("sh -c 'echo going; exec sleep 60'", 130), (r#"sh -c 'trap "" INT; echo going; while :; do sleep 0.1; done'"#, 137)] {
+        let id = a_program(&d, command);
+        d.print_until(|s| s.contains("going"));
+        assert_eq!(d.call("pty.list", json!({}))[0]["program"], true);
+        assert_eq!(d.call("pty.stop", json!({ "id": id })), true);
+        let (text, code) = d.print_until(|s| s.contains("status 1"));
+        assert_eq!(code, None, "the terminal is still there");
+        assert!(text.contains(&format!("{EXITED}{status}]")), "{text}");
+        assert_eq!(d.next().unwrap().0, "pty.over");
+        assert_eq!(d.call("pty.stop", json!({ "id": id })), false, "nothing left to stop");
+        d.call("pty.close", json!({ "id": id }));
+        while d.next().unwrap().0 != "pty.exit" {}
+    }
+}

@@ -88,6 +88,7 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
             let result = app.state.call(m, params);
             window.reply(req.id.get(), result);
         }
+        "build.running" => window.reply(req.id.get(), app.runs.running()),
         "build.cancel" => window.reply(req.id.get(), app.runs.cancel(params)),
         m if terminal::METHODS.contains(&m) => {
             app.terminals.call(m, &well_formed(params), |result| window.reply(req.id.get(), result));

@@ -27,7 +27,7 @@ use crate::rpc::{self, Answer, Windows, answer};
 use crate::run::Utf8;
 
 /// The methods a window can call here
-pub const METHODS: &[&str] = &["pty.write", "pty.resize", "pty.close", "pty.list"];
+pub const METHODS: &[&str] = &["pty.write", "pty.resize", "pty.close", "pty.stop", "pty.list"];
 
 /// How much output a reloaded window gets back
 const REPLAY: usize = 256 * 1024;
@@ -38,6 +38,10 @@ const AHEAD: usize = 1024 * 1024;
 const TOO_SOON: Duration = Duration::from_secs(2);
 /// How long a program may ignore its terminal being closed
 const PATIENCE: Duration = Duration::from_secs(2);
+
+/// What a program's terminal says once the program has ended (see
+/// `Builder::run_program`): the terminal itself waits for Enter
+pub const EXITED: &str = "[exited with status ";
 
 /// Windows' ConPTY starts by asking where the cursor is, and runs nothing until
 /// it's told. The window may not have drawn the terminal yet, so the answer
@@ -87,6 +91,8 @@ struct Terminal {
     code: Option<u32>,
     /// You closed the tab; the program may take a moment longer
     closed: bool,
+    /// It's one of your programs, and that hasn't ended
+    program: bool,
     /// None once the program has ended (or if it never started)
     running: Option<Running>,
 }
@@ -140,6 +146,7 @@ impl Terminals {
                     (Some(t), Some(id)) => match method {
                         "pty.write" => t.write(p["data"].as_str().unwrap_or("")),
                         "pty.resize" => t.resize(&p["rows"], &p["cols"]),
+                        "pty.stop" => t.program && self.stop(id, t),
                         _ => {
                             t.closed = true;
                             if !t.hang_up() {
@@ -161,9 +168,9 @@ impl Terminals {
         let mut all = self.lock();
         all.last_id += 1;
         let id = all.last_id;
-        self.windows.event("pty.opened", json!({ "id": id.to_string(), "title": p.title, "cwd": p.cwd }));
+        self.windows.event("pty.opened", json!({ "id": id.to_string(), "title": p.title, "cwd": p.cwd, "program": p.watch }));
         let mut terminal =
-            Terminal { title: p.title.clone(), cwd: p.cwd.clone(), output: String::new(), started: Instant::now(), alive: true, code: None, closed: false, running: None };
+            Terminal { title: p.title.clone(), cwd: p.cwd.clone(), output: String::new(), started: Instant::now(), alive: true, code: None, closed: false, program: p.watch, running: None };
         // null if it was asked for and there isn't one
         let mut tty = p.want_tty.then_some(Value::Null);
         #[cfg(unix)]
@@ -249,8 +256,12 @@ impl Terminals {
             }
             if !text.is_empty() {
                 self.printed(&mut self.lock(), id, &text);
-                if let Some(w) = watch.lock().unwrap().as_mut() {
+                let over = watch.lock().unwrap().as_mut().is_some_and(|w| {
                     w.printed(&text, &self.windows);
+                    w.partial.contains(EXITED)
+                });
+                if over {
+                    self.program_over(id);
                 }
             }
             progress.fetch_add(1, Relaxed);
@@ -262,6 +273,27 @@ impl Terminals {
                 progress.fetch_add(1, Relaxed);
             }
         }
+    }
+
+    /// Your program has ended; its terminal stays until you've read it
+    fn program_over(&self, id: u64) {
+        if let Some(t) = self.lock().open.get_mut(&id)
+            && std::mem::replace(&mut t.program, false)
+        {
+            self.windows.event("pty.over", json!({ "id": id.to_string() }));
+        }
+    }
+
+    /// Ctrl+C, as if you had typed it. A program that takes no notice is ended.
+    fn stop(self: &Arc<Self>, id: u64, t: &Terminal) -> bool {
+        let me = self.clone();
+        thread::spawn(move || {
+            thread::sleep(PATIENCE);
+            if let Some(t) = me.lock().open.get_mut(&id).filter(|t| t.program) {
+                t.end_program();
+            }
+        });
+        t.write("\x03")
     }
 
     /// The program has ended; wait for the last of its output. Not for ever: a
@@ -311,7 +343,7 @@ impl Terminals {
 impl All {
     fn list(&self) -> Value {
         let one = |(id, t): (&u64, &Terminal)| {
-            json!({ "id": id.to_string(), "title": t.title, "cwd": t.cwd, "alive": t.alive, "code": t.code, "replay": tail(&t.output) })
+            json!({ "id": id.to_string(), "title": t.title, "cwd": t.cwd, "alive": t.alive, "code": t.code, "program": t.program && t.alive, "replay": tail(&t.output) })
         };
         self.open.iter().filter(|(_, t)| !t.closed).map(one).collect()
     }
@@ -336,6 +368,18 @@ impl Terminal {
         let n = |v: &Value| v.as_f64().unwrap_or(0.0);
         let _ = r.pty.resize(size(n(rows), n(cols)));
         true
+    }
+
+    /// End what the terminal's shell is running, not the shell, which then says
+    /// how it ended. Where that can't be done, all of it goes.
+    fn end_program(&mut self) {
+        #[cfg(unix)]
+        if let Some(pid) = self.running.as_ref().and_then(|r| r.pid)
+            && std::process::Command::new("pkill").args(["-KILL", "-P", &pid.to_string()]).status().is_ok_and(|s| s.success())
+        {
+            return;
+        }
+        self.hang_up();
     }
 
     /// Hang up on the shell and on whatever is running in the foreground (make,

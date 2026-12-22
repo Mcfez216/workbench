@@ -12,6 +12,7 @@ import { explain, explanationBox, remember } from './explain.js';
 import { setDiagnostics } from '@codemirror/lint';
 import { EditorView, Decoration } from '@codemirror/view';
 import { StateField, StateEffect, EditorState } from '@codemirror/state';
+import { profileExtension } from './profdeco.js';
 
 let outEl, probEl;
 let problems = [];
@@ -161,6 +162,7 @@ function finishRun(r, okText, failText) {
   const errs = problems.filter((p) => p.severity === 'error').length;
   const warns = problems.filter((p) => p.severity === 'warning').length;
   const ok = r.code === 0;
+  if (r.stopped) { status.set('build', 'Stopped', { order: 30, onclick: () => panel.show('build') }); return false; }
   status.set('build', ok ? `${okText || 'Build OK'}${warns ? `, ${warns} warning${warns > 1 ? 's' : ''}` : ''}`
     : `${failText || 'Build failed'}${errs ? `: ${errs} error${errs === 1 ? '' : 's'}` : ''}`,
   { order: 30, cls: ok ? 'good' : 'bad', onclick: () => panel.show(problems.length ? 'problems' : 'build') });
@@ -224,11 +226,11 @@ async function pickTarget(choices, title = 'Which program?') {
   });
 }
 
-async function withTarget(method, extra = {}) {
+export async function withTarget(method, extra = {}) {
   const ctx = await context();
   await saveAll();
   const remembered = async (root) => (root ? call('state.get', { key: `run.target:${root}` }) : null);
-  startRun(method === 'cmake.debug' || method === 'dbg.start' ? 'Building for the debugger' : extra.tool === 'valgrind' ? 'Building for Valgrind' : extra.tool === 'tsan' ? 'Building with ThreadSanitizer' : 'Build and run');
+  startRun(method === 'profile.run' ? 'Profiler: building with optimisation on, and running' : method === 'cmake.debug' || method === 'dbg.start' ? 'Building for the debugger' : extra.tool === 'valgrind' ? 'Building for Valgrind' : extra.tool === 'tsan' ? 'Building with ThreadSanitizer' : 'Build and run');
   let r = await call(method, { file: ctx.file, ...extra });
   if (r.needTarget) {
     let name = await remembered(r.root);
@@ -239,6 +241,7 @@ async function withTarget(method, extra = {}) {
     }
     r = await call(method, { file: ctx.file, target: name, ...extra });
   }
+  if (method === 'profile.run') { finishRun({ ...(r.build || r), problems: r.problems || [], stopped: !r.ok && !!(r.build || r).stopped }, 'Profiled', 'Profiler: it doesn\'t build'); return r; }
   finishRun(r, method === 'cmake.debug' ? `gdb: ${r.target || ''}` : method === 'dbg.start' ? `Debugging ${r.target || ''}` : `${extra.tool === 'valgrind' ? 'Valgrind' : 'Running'} ${r.target || ''}`.trim());
   if (r.ok && method !== 'dbg.start') panel.show('terminal');
   return r;
@@ -416,9 +419,13 @@ function openSandbox(snippetName) {
       memBtn.addEventListener('click', () => runCommand('memviz.open'));
       const fuzzBtn = h('button', { class: 'btn', type: 'button', title: 'Fuzz it with libFuzzer (needs LLVMFuzzerTestOneInput: see the "Fuzz me" example)' }, 'Fuzz');
       fuzzBtn.addEventListener('click', () => runCommand('security.fuzz'));
+      const profBtn = h('button', { class: 'btn', type: 'button', title: 'Profiler: which lines the time goes to (built with optimisation on)' }, 'Profile');
+      profBtn.addEventListener('click', () => runCommand('profile.run'));
+      this.ownBtn = h('button', { class: 'btn', type: 'button', title: 'Who owns each value, line by line: moved, borrowed, dropped' }, 'Ownership');
+      this.ownBtn.addEventListener('click', () => runCommand('ownership.open'));
       this.flagsLabel = h('span', { class: 'muted small grow flags', title: 'Compiled with these flags (Settings → Sandbox flags)' }, FLAGS.cpp);
       this.cOnly = [vgBtn, tsanBtn, memBtn, fuzzBtn, cmpBtn];   // Valgrind, the memory view and libFuzzer are for C and C++
-      el.append(h('div', { class: 'toolbar' }, this.fileLabel, this.langSwitch, this.pick, this.compiler, this.std, runBtn, vgBtn, tsanBtn, memBtn, fuzzBtn, asmBtn, cmpBtn, this.opt, this.flagsLabel));
+      el.append(h('div', { class: 'toolbar' }, this.fileLabel, this.langSwitch, this.pick, this.compiler, this.std, runBtn, vgBtn, tsanBtn, memBtn, this.ownBtn, profBtn, fuzzBtn, asmBtn, cmpBtn, this.opt, this.flagsLabel));
       this.host = h('div', { class: 'editor-host' });
       this.asmHost = h('div', { class: 'editor-host asm-host', hidden: true });
       this.asmLine = h('span', { class: 'asm-line' });
@@ -446,6 +453,7 @@ function openSandbox(snippetName) {
         this.compiler.hidden = info.compilers.length < 2;
         this.std.title = lang === 'rust' ? 'Rust edition' : 'Language standard';
         for (const b of this.cOnly) b.hidden = lang === 'rust';
+        this.ownBtn.hidden = lang !== 'rust';
         this.flagsLabel.textContent = FLAGS[lang];
         this.lang = languageFor(`scratch.${info.ext}`);
         const src = snippet ? snips[snippet] : await call('state.get', { key: sourceKey(lang), fallback: snips[HELLO[lang]] });
@@ -453,7 +461,7 @@ function openSandbox(snippetName) {
         this.view = createView({
           parent: this.host, doc: src, file: `scratch.${info.ext}`, lang: this.lang,
           onChange: (u) => { call('state.set', { key: sourceKey(this.langId), value: u.state.doc.toString() }); if (this.asmOn) this.refreshAsm(); },
-          extra: [EditorView.lineWrapping, EditorView.updateListener.of((u) => { if (u.selectionSet && this.asmOn) this.hot(); })],
+          extra: [EditorView.lineWrapping, profileExtension, EditorView.updateListener.of((u) => { if (u.selectionSet && this.asmOn) this.hot(); })],
         });
         registerSandboxView(this.view);
         if (snippet) call('state.set', { key: sourceKey(lang), value: src });

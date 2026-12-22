@@ -139,7 +139,9 @@ impl Builder {
     /// - `tsan`: ThreadSanitizer instead of the others, and a little
     ///   optimisation to keep its reports readable
     /// - `release`: -O2, and no checks
-    fn flags(&self, variant: &str, cc: &str) -> Result<Vec<String>, String> {
+    /// - `profile`: the same with line numbers. A call at the end of a function
+    ///   stays a call, or whoever made it couldn't be told
+    pub(super) fn flags(&self, variant: &str, cc: &str) -> Result<Vec<String>, String> {
         let settings = self.config.get();
         let set: Vec<String> = settings["build"]["sandboxFlags"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(String::from)).collect();
         let plain = || without(set.clone(), &["-fsanitize", "-O"]);
@@ -149,6 +151,7 @@ impl Builder {
             "debug" if system::windows() => [plain(), strings(&["-O0", "-g"])].concat(),
             "debug" => [without(sanitizer_flags(set, cc)?, &["-O"]), strings(&["-O0", "-g"])].concat(),
             "release" => [no_g(plain()), strings(&["-O2"])].concat(),
+            "profile" => [no_g(plain()), strings(&["-O2", "-g", "-fno-optimize-sibling-calls"])].concat(),
             "tsan" => [no_g(plain()), strings(&["-O1", "-g", "-fsanitize=thread"])].concat(),
             _ => sanitizer_flags(set, cc)?,
         })

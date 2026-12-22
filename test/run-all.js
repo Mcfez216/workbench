@@ -4,6 +4,7 @@
 //   CPW_SHOTS=dir npm test     also saves screenshots of every theme
 //   CPW_VAULT=path npm test    the CPP-Path vault to test the guides with
 //   CPW_ONLY=backend npm test  just the backend
+//   CPW_ONLY=e2e npm test      just the window (CPW_STEP=<regular expression> for a few of its steps)
 
 const { spawn } = require('child_process');
 const path = require('path');
@@ -32,9 +33,10 @@ function run(file, env) {
   console.log(`test home: ${home}${vault ? `\nvault: ${vault}` : '\n(no vault found: guide tests skipped; set CPW_VAULT)'}`);
 
   let failed = 0;
-  console.log('\nbackend');
-  if (await run('backend.js', env)) failed++;
-  try {
+  const backend = process.env.CPW_ONLY !== 'e2e';
+  if (backend) console.log('\nbackend');
+  if (backend && await run('backend.js', env)) failed++;
+  if (backend) try {
     assert.strictEqual(mail.sent.length, 1, 'one mail sent');
     const m = mail.sent[0];
     assert.deepStrictEqual(m.rcpt.sort(), ['bob@example.org', 'cpp-study@example.org']);

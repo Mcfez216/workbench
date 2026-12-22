@@ -51,6 +51,8 @@ everything when you update. MHDE and the Kernel Path Workbench install side by s
 | **Debug** | A visual debugger. Click left of a line number (or Ctrl+F8) for a **breakpoint**; Ctrl+Shift+D builds and runs to it (no breakpoints: it pauses at `main`). **F10** step over, **F11** step into, **Shift+F11** step out (with the value the function returned), **F5** continue, **Ctrl+F10** run to the cursor, **Shift+F5** stop. The Debug panel shows the **variables** (what changed since the last stop in yellow), the **call stack** (click a frame to look there), **watches** (`total * 2`, `v.size()`, `*p`) and your breakpoints. The program's input and output get their own terminal, so `std::cin` works. A **crash** pauses on the line that did it: a segfault, an AddressSanitizer report, a Rust panic. Stepping skips the standard library. Build → *Debug in a terminal* is the old way, gdb typed by hand. |
 | **Makefile projects** | A folder with a Makefile (and no CMakeLists.txt) is a make project: F9 runs `make`, Ctrl+F9 runs the program it made (found in the folder, `bin/` or `build/`; if there are several it asks once), the debugger debugs it, and F7 runs `make test` (or `make check`). New project → *Makefile project* makes one whose Makefile explains each rule: variables, pattern rules, `$@` and `$<`, header dependencies with `-MMD`, `.PHONY`. On OpenBSD, `gmake` is used when it's there. |
 | **Coverage** | Build → Coverage: which lines ran. In a CMake project it builds a separate `build-coverage/` and runs your tests: the Coverage panel lists each file's percentage (least covered first), and the editor marks every line with how often it ran, the ones no test reaches in red. For a single file, one run of the program, with the input you give it. gcc's gcov, or `llvm-cov gcov` for clang. |
+| **Stop** | The Stop button (Ctrl+F2) lights up red while something runs: a build, the tests, your program or the debugger. One click ends it, an endless loop too; what your program printed stays there to read. Your own shells are left alone. |
+| **Profiler** | Alt+F10 (Build → Profiler): which lines the time goes to. It builds your program with optimisation on (a lone file, a CMake or Cargo project in its own directory, or the sandbox), runs it once with the input you give it, and looks about a thousand times a second at where it is. The editor shows each line's share of the time and tints the slow ones; the Profiler panel lists the slowest lines and functions, with the library call the time went into. Linux and Windows. |
 | **ThreadSanitizer** | Build → Run with ThreadSanitizer, or **Races** in the sandbox: data races between threads, reported on your line with the other thread's access as a note (Linux and WSL). The sandbox has a "Break it: a data race" example in C and C++, and the security lab has *Fix the data race*. |
 | **Valgrind** | Build → Run under Valgrind: memcheck on a lone file or the sandbox (built without the sanitizers, which can't share a program with Valgrind), or on a CMake target when the build type isn't Debug. Leaks, uninitialised reads, bad frees. |
 | **Tests** | F7 runs **ctest** (the library and the five solutions: 60 tests). The **Tests** sidebar ticks them off as they finish; click a test to jump to its `TEST_CASE`, ▶ to run just that one. Shift+F7 runs the `TEST_CASE` the cursor is in. |
@@ -113,6 +115,7 @@ Switch to **Rust** and the same keys do the Rust thing:
 | **Build / Run** (F9, Ctrl+F9) | a Cargo project (`cargo build`, `cargo run`), or a lone `.rs` file with `rustc --edition 2024`. Errors land in Problems with their code (`E0382`) and the labelled lines under them; **?** on one runs `rustc --explain`. A panic is a red line, like an ASan report. |
 | **Tests** (F7) | `cargo test`: the Tests sidebar lists every `#[test]`, ▶ runs one, click to jump to it. |
 | **Analysis** | Ctrl+Shift+K runs **clippy**; Ctrl+Shift+O formats with **rustfmt**. **rust-analyzer** gives completion, errors as you type, hover, go to definition and rename. |
+| **Ownership** | Ctrl+Alt+O, or **Ownership** in the sandbox: each function with a coloured line down the side for every variable, as long as it owns its value. An arrow where it moves, stripes while it's lent out, a cross where it's dropped, and each step in words. It's what the compiler itself worked out, not a guess. When the borrow checker refuses, its notes appear on the lines they're about. |
 | **Debug** | the same visual debugger, through rust-gdb: a `Vec` or `String` shows its contents, and a panic pauses on your line. |
 | **Sandbox** | a scratch `.rs` with 14 examples (ownership, borrowing, `Option`/`Result`, traits, iterators, and "break it": index out of range, overflow, `unwrap` on `None`...), and its **assembly**. |
 | **Judge** | `.rs` solutions, built with `rustc -O`. |
@@ -437,6 +440,8 @@ Put a file on one side and a guide on the other. Shift+click a note in Guides (o
 | Ctrl+Shift+D | Debug (then F10 / F11 / Shift+F11 / F5; Ctrl+F8 breakpoint) | Alt+F8 / Alt+F7 | Next / previous problem |
 | F12 / Shift+F12 | Definition / references | Ctrl+Shift+O | Format the file |
 | Ctrl+Shift+G | Focus mode | F7 (in an exercise) | Check the exercise |
+| Ctrl+F2 | Stop what's running | Alt+F10 | Profiler |
+| Ctrl+Alt+O | Rust ownership | | |
 | Ctrl+Shift+K | clang-tidy | Ctrl+Shift+U | cppcheck |
 | Ctrl+Shift+\| | move this tab to the other side (split) | Ctrl+Alt+Shift+\| | jump to the other side |
 | Ctrl+Shift+A | Sandbox assembly | Ctrl+Shift+H | Look it up on cppreference |
@@ -460,6 +465,8 @@ backend/             the backend in Rust, bound to 127.0.0.1 (see below)
   src/rpc.rs         the messages between the window and the modules
   src/http.rs        HTTP + WebSocket, token and origin checks, content security policy
   src/build/         building, running, testing: single files, CMake, Cargo, Makefiles, DOS
+  src/build/profile.rs   the profiler (sampling.rs and sampler.c look at the program as it runs)
+  src/build/ownership.rs the Rust ownership view, read from rustc's own MIR (mir.rs)
   src/run.rs         running programs: output as it comes, time limits, stopping them
   src/parse.rs       compiler, linker, CMake, Catch2, sanitizer, rustc and Watcom output -> Problems
   src/terminal.rs    terminals (a pseudo-terminal each; ConPTY on Windows)

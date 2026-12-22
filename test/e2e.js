@@ -32,6 +32,7 @@ async function main() {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`[${current}] console: ${m.text()}`); });
   const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
   const step = async (name, fn) => {
+    if (process.env.CPW_STEP && !new RegExp(process.env.CPW_STEP).test(name)) return;   // a few steps on their own, while writing them
     current = name; process.stdout.write(`  ${name} ... `);
     if (process.env.CPW_DEBUG) console.error(`[step] ${name} ${new Date().toISOString()}`);
     try { await fn(); } catch (e) { await shot('FAILED').catch(() => {}); throw e; }
@@ -53,6 +54,28 @@ async function main() {
       else await row.click();
     }
     await page.waitForSelector(`.tab.active[title="${p}"]`);
+    await page.waitForSelector('.tab-page.active .cm-editor');
+  };
+  // a file that belongs to no project, in a folder of its own
+  const SPARE = path.join(process.env.HOME, 'spare');
+  const lone = async (name, text) => {
+    const first = !fs.existsSync(SPARE);
+    fs.mkdirSync(SPARE, { recursive: true });
+    fs.writeFileSync(path.join(SPARE, name), text);
+    if (first) {
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.palette input:focus');
+      await page.keyboard.type('Add folder beside');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.dialog:has-text("Folder to show in Files") input:focus');
+      await page.locator('.dialog input').fill(SPARE);
+      await page.keyboard.press('Enter');
+    }
+    await page.locator('.side-head button', { hasText: 'Files' }).click();
+    const row = page.locator(`.side-view:not([hidden]) .tree-row[data-path="${SPARE}/${name}"]`);
+    if (!(await row.count())) await page.locator('.side-view:not([hidden]) button[title="Refresh"]').click();
+    await row.click();
+    await page.waitForSelector(`.tab.active[title="${SPARE}/${name}"]`);
     await page.waitForSelector('.tab-page.active .cm-editor');
   };
   const status = () => page.locator('.statusline').innerText();
@@ -678,6 +701,58 @@ async function main() {
       await shot('24-coverage');
       await page.locator('.coverage .btn', { hasText: 'Clear' }).click();
       await page.waitForFunction(() => !document.querySelector('.tab-page.active .cm-cov-hit'));
+    });
+
+    await step('Stop: dimmed when nothing runs, red when something does, and an endless loop ends', async () => {
+      await lone('spin.c', '#include <stdio.h>\nint main(void)\n{\n    puts("spinning");\n    fflush(stdout);\n    for (volatile unsigned n = 0;; n++) {}\n}\n');
+      assert.ok(await page.locator('[data-cmd="build.stop"]').isDisabled());
+      await page.keyboard.press('Control+F9');
+      await page.waitForFunction(() => /spinning/.test([...document.querySelectorAll('.term-host')].find((x) => x.offsetParent)?.innerText || ''), null, { timeout: 60000 });
+      assert.match(await page.locator('[data-cmd="build.stop"]').getAttribute('title'), /Stop spin/);
+      await page.locator('[data-cmd="build.stop"].running').click();
+      await page.waitForSelector('[data-cmd="build.stop"]:disabled', { timeout: 10000 });
+      assert.match(await status(), /Stopped spin/);
+      await shot('24-stop');
+      await page.locator('.term-host').last().click();
+      await page.keyboard.press('Enter');
+    });
+
+    await step('profiler: the slow line is marked in the editor and first in the panel', async () => {
+      await lone('slow.cpp', '#include <cmath>\n#include <iostream>\n\ndouble slow(int n) {\n    double x = 0;\n    for (int i = 0; i < n; ++i)\n        x += std::sin(i) * std::cos(x);\n    return x;\n}\n\nint main() {\n    std::cout << slow(12000000) << "\\n";\n}\n');
+      await page.keyboard.press('Alt+F10');
+      await page.waitForSelector('.dialog input:focus');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.prof-row', { timeout: 60000 });
+      assert.match(await page.locator('.prof-row').first().innerText(), /std::sin/);
+      await page.waitForSelector('.tab-page.active .cm-prof-heat3');
+      assert.match(await status(), /Slowest: slow/);
+      await shot('24-profiler');
+      await page.locator('.coverage .btn', { hasText: 'Clear' }).click();
+      await page.waitForFunction(() => !document.querySelector('.tab-page.active .cm-prof-heat3'));
+      await page.keyboard.press('Control+W');
+    });
+
+    await step('Rust ownership: a line per variable, what moved where; the borrow checker\'s notes when it says no', async () => {
+      await lone('own.rs', 'fn main() {\n    let s = String::from("hi");\n    let n = 3;\n    let t = s;\n    println!("{t} {n}");\n}\n');
+      await page.keyboard.press('Control+Alt+O');
+      await page.waitForSelector('.tab-page.active .own-row[data-line="4"] .at-moved', { timeout: 60000 });
+      assert.match(await page.locator('.own-row[data-line="4"] .own-notes').innerText(), /s moves to t/);
+      assert.deepStrictEqual(await page.locator('.own-name').allInnerTexts(), ['s', 'n', 't']);
+      await page.locator('.tab-page.active label', { hasText: 'copied types' }).click();
+      assert.deepStrictEqual(await page.locator('.own-name').allInnerTexts(), ['s', 't']);
+      await shot('24-ownership');
+      fs.writeFileSync(path.join(SPARE, 'own.rs'), 'fn main() {\n    let s = String::from("hi");\n    let t = s;\n    println!("{t} {s}");\n}\n');
+      await page.locator('.tab-page.active .btn', { hasText: 'Look again' }).click();
+      await page.waitForSelector('.tab-page.active .own-error', { timeout: 60000 });
+      assert.match(await page.locator('.own-error').innerText(), /E0382[\s\S]*value moved here/);
+      const said = page.locator('.problems li .grow').first();
+      assert.match(await said.innerText(), /borrow of moved value/);
+      assert.ok((await said.boundingBox()).width > 100, 'and it can be read in Problems');
+      await page.keyboard.press('Control+W');
+      // and the folder goes again, with its files' tabs
+      for (const name of ['own.rs', 'spin.c']) await page.locator(`.tab[title="${SPARE}/${name}"] .tab-close`).click();
+      await page.locator('.side-view:not([hidden]) button[title^="Remove from the sidebar"]').click();
+      fs.rmSync(SPARE, { recursive: true });
     });
 
     await step('predict the output: guess, it runs for real, right or wrong with why', async () => {

@@ -35,6 +35,9 @@ int main() {
 }
 `);
 
+fs.writeFileSync(path.join(work, 'spin.c'), '#include <stdio.h>\nint main(void)\n{\n    puts("spinning");\n    fflush(stdout);\n    for (volatile unsigned n = 0;; n++) {}\n}\n');
+fs.writeFileSync(path.join(work, 'slow.cpp'), '#include <cmath>\n#include <iostream>\n\ndouble slow(int n) {\n    double x = 0;\n    for (int i = 0; i < n; ++i)\n        x += std::sin(i) * std::cos(x);\n    return x;\n}\n\nint main() {\n    std::cout << slow(30000000) << "\\n";\n}\n');
+
 const ps = (script) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' }).trim();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, fn, ms = 20000) {
@@ -168,6 +171,24 @@ function crashTrace(app) {
     await until('the program', () => read(path.join(work, 'ran.txt')) === 'total 6', 90000);
     await wait(1000);
     await shot('3-run');
+  });
+  await step('Stop ends an endless loop, and what it printed stays', async () => {
+    await open('spin.c');
+    await page.keyboard.press('Control+F9');
+    await page.waitForFunction(() => [...document.querySelectorAll('.term-host')].some((x) => /spinning/.test(x.innerText)), null, { timeout: 60000 });
+    await page.locator('[data-cmd="build.stop"].running').click();
+    await page.waitForSelector('[data-cmd="build.stop"]:disabled', { timeout: 15000 });
+    await shot('3-stop');
+  });
+  await step('the profiler finds the slow line', async () => {
+    await open('slow.cpp');
+    await page.keyboard.press('Alt+F10');
+    await page.waitForSelector('.dialog input:focus');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.prof-row', { timeout: 120000 });
+    await shot('3-profiler');
+    const first = await page.locator('.prof-row').first().innerText();
+    assert.ok(/slow\.cpp:[67]/.test(first), first);
   });
   await step('the sandbox: AddressSanitizer\'s report turns the line red', async () => {
     await page.keyboard.press('F4');

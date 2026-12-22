@@ -35,6 +35,7 @@ mod project;
 mod roots;
 mod rpc;
 mod run;
+mod sampling;
 mod secrets;
 mod security;
 mod state;

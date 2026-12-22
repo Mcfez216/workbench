@@ -14,7 +14,10 @@ mod cargo;
 mod check;
 mod cmake;
 mod make;
+mod mir;
 mod modules;
+mod ownership;
+mod profile;
 pub mod single;
 
 use std::collections::HashMap;
@@ -31,14 +34,14 @@ use crate::roots;
 use crate::rpc::{Answer, Windows, answer};
 use crate::run::{Runs, Stream, Streamed};
 use crate::system::{self, install_hint, which};
-use crate::terminal::{Open, Opened, Terminals};
+use crate::terminal::{EXITED, Open, Opened, Terminals};
 
 pub const METHODS: &[&str] = &[
     "build.build", "build.single", "build.debugSingle", "build.valgrind", "build.tsan", "build.runProgram", "build.tools", "build.installLine",
     "cmake.root", "cmake.configure", "cmake.targets", "cmake.build", "cmake.run", "cmake.debug",
     "ctest.list", "ctest.run", "ctest.locate", "projects.list", "projects.run",
     "sandbox.run", "sandbox.asm", "sandbox.dir", "analyze.tidy", "analyze.cppcheck", "format.file",
-    "dos.status", "dos.build", "dos.run", "rust.context", "rust.explain", "rust.tools", "rust.testList", "pty.open",
+    "dos.status", "dos.build", "dos.run", "rust.context", "rust.explain", "rust.tools", "rust.testList", "pty.open", "profile.run", "rust.ownership",
 ];
 
 pub struct Builder {
@@ -80,6 +83,8 @@ pub struct Params {
     test_name: Option<String>,
     source: String,
     text: String,
+    /// What the program reads
+    input: String,
     lang: Option<String>,
     compiler: Option<String>,
     std: Option<String>,
@@ -255,6 +260,8 @@ impl Builder {
             "rust.explain" => self.explain(&p.code).await?,
             "rust.tools" => cargo::tools(),
             "rust.testList" => self.cargo_tests(p.root.as_deref().ok_or("Which project?")?).await?,
+            "rust.ownership" => self.ownership(&p).await?,
+            "profile.run" => self.profile(&p).await?,
             "pty.open" => json!(self.open_terminal(p).await?),
             _ => return Err(format!("Unknown method {method}")),
         })
@@ -417,8 +424,10 @@ impl Builder {
     /// Enter. What it prints is watched for sanitizer reports. `flags`: what it
     /// was built with.
     pub async fn run_program(&self, cwd: &Path, command: &str, title: String, env: HashMap<String, String>, flags: &[String]) -> Result<Opened, String> {
+        // (the trap: Ctrl+C ends your program, and not this script with it, so
+        // you can still read what it had printed)
         let script = format!(
-            "{command}\nstatus=$?\nprintf '\\n\\033[7m[exited with status %s - press Enter to close]\\033[0m' \"$status\"\nread -r _"
+            "trap : INT\n{command}\nstatus=$?\nprintf '\\n\\033[7m{EXITED}%s - press Enter to close]\\033[0m' \"$status\"\nread -r _"
         );
         let mut open = Open::new(cwd, title, vec![system::shell(), "-c".into(), script]);
         open.env.extend(run_env(flags).map(|(k, v)| (k.into(), v.into())));

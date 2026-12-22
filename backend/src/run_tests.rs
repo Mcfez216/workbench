@@ -79,8 +79,22 @@ mod programs {
             assert_eq!(runs.cancel(r#"{"runId":"99"}"#).unwrap().get(), "false");
         };
         let (done, ()) = tokio::join!(runs.stream(p, &windows, |l| lines.lock().unwrap().extend_from_slice(l)), stop);
-        assert_eq!((done.code, done.output.as_deref()), (128 + 15, Some("one\ntwo\nthree")));
+        assert_eq!((done.code, done.output.as_deref()), (128 + 15, Some("one\ntwo\nthree\n[stopped]\n")));
+        assert!(done.stopped);
         assert_eq!(*lines.lock().unwrap(), ["one", "two", "three"]);
         assert!(runs.going.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn one_that_wont_stop_is_ended() {
+        let runs = Runs::default();
+        let windows = Windows::default();
+        let p = serde_json::from_value(sh("trap '' TERM; echo no; while :; do sleep 0.1; done", json!({}))).unwrap();
+        let stop = async {
+            sleep(Duration::from_millis(300)).await;
+            runs.cancel(r#"{"runId":"1"}"#).unwrap();
+        };
+        let (done, ()) = tokio::join!(runs.stream(p, &windows, |_| {}), stop);
+        assert_eq!((done.code, done.stopped), (128 + 9, true));
     }
 }
