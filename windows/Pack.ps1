@@ -1,0 +1,52 @@
+# Makes the ready-made download, MHDE-Windows.zip, from an installed MHDE:
+#
+#   powershell -ExecutionPolicy Bypass -File windows\Pack.ps1 -Out <folder>
+#
+# .github\workflows\windows.yml runs it at GitHub, on the copy it has just
+# installed and tested. The compilers aren't in it: the installer fetches them
+# from their own projects. In the ZIP:
+#   Install on Windows (no WSL).cmd   what you double-click
+#   windows\                          the installer and the icon
+#   app.zip                           the app, built, with its source. A ZIP in
+#                                     the ZIP: Explorer takes many minutes over
+#                                     this many files and trips on long paths
+param([Parameter(Mandatory = $true)][string]$Out)
+$ErrorActionPreference = 'Stop'
+
+$Repo = Split-Path -Parent $PSScriptRoot
+$Root = Join-Path $env:LOCALAPPDATA 'CppPathWorkbenchNative'
+$App = Join-Path $Root 'app'
+$Tools = Join-Path $Root 'tools'
+$tar = Join-Path $env:WINDIR 'System32\tar.exe'
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+$stage = Join-Path $Out 'stage'
+if (Test-Path $stage) { throw "$stage is there already" }
+$copy = Join-Path $stage 'app'
+$top = Join-Path $stage 'top'
+New-Item -ItemType Directory -Force -Path $copy, (Join-Path $top 'windows') | Out-Null
+
+& robocopy.exe $App $copy /E /XD (Join-Path $App 'backend\target') (Join-Path $App 'window\target') /NFL /NDL /NJH /NJS /NP | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "robocopy exit $LASTEXITCODE" }
+foreach ($f in @('backend\target\release\mhde-backend.exe', 'window\target\release\mhde.exe', 'window\target\release\WebView2Loader.dll')) {
+    $to = Join-Path $copy $f
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
+    Copy-Item (Join-Path $App $f) $to
+}
+
+# The licences of the Rust crates inside the two programs
+$env:RUSTUP_HOME = Join-Path $Tools 'rustup'
+$env:CARGO_HOME = Join-Path $Tools 'cargo'
+$env:Path = "$(Join-Path $Tools 'cargo\bin');$env:Path"
+& (Join-Path $Tools 'node\node.exe') (Join-Path $Repo 'scripts\rust-licenses.js') (Join-Path $copy 'THIRD-PARTY-RUST.txt') x86_64-pc-windows-gnu
+if ($LASTEXITCODE -ne 0) { throw 'collecting the licences failed' }
+
+& $tar -a -cf (Join-Path $top 'app.zip') -C $copy '.'
+if ($LASTEXITCODE -ne 0) { throw "tar exit $LASTEXITCODE" }
+Copy-Item (Join-Path $Repo 'Install on Windows (no WSL).cmd') $top
+Copy-Item (Join-Path $Repo 'windows\Install-Native.ps1'), (Join-Path $Repo 'windows\icon.ico') (Join-Path $top 'windows')
+$zip = Join-Path $Out 'MHDE-Windows.zip'
+& $tar -a -cf $zip -C $top 'app.zip' 'windows' 'Install on Windows (no WSL).cmd'
+if ($LASTEXITCODE -ne 0) { throw "tar exit $LASTEXITCODE" }
+Remove-Item -Recurse -Force $stage
+Write-Host "$zip ($([math]::Round((Get-Item $zip).Length / 1MB)) MB)"

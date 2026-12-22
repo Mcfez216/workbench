@@ -1,9 +1,11 @@
 # Installs MHDE on a real Windows machine with its own installer, then uses it
-# (test/windows-app.js); and runs the Rust parts' tests there.
+# (test/windows-app.js); and runs the Rust parts' tests there. The copy that
+# passed becomes the ready-made download, MHDE-Windows.zip, which is installed
+# and used on another clean machine before it's published.
 name: Windows
 on:
   push:
-    paths-ignore: ['vaults/**', '**.md']
+    paths-ignore: ['README.md']   # the vaults are in the download
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,6 +45,75 @@ jobs:
           path: |
             shots
             install.log
+      - name: Pack the download
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows\Pack.ps1 -Out "$env:RUNNER_TEMP\pack"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MHDE-Windows
+          path: ${{ runner.temp }}\pack\MHDE-Windows.zip
+          compression-level: 0
+          retention-days: 7
+
+  download:
+    name: Install and use the download
+    needs: app
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: test
+      - uses: actions/download-artifact@v6
+        with:
+          name: MHDE-Windows
+          path: ${{ runner.temp }}\got
+      - name: Extract it and run its installer
+        shell: pwsh
+        run: |
+          # no compiler of the machine's own may help: the app comes built
+          $dir = "$env:RUNNER_TEMP\MHDE-Windows"
+          Expand-Archive "$env:RUNNER_TEMP\got\MHDE-Windows.zip" $dir
+          'n' | powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$dir\windows\Install-Native.ps1" -NoDesktop 2>&1 | Tee-Object install.log
+          $code = $LASTEXITCODE
+          $warned = @(Select-String -Path install.log -Pattern '^(!!!|XXX) ' | ForEach-Object { $_.Line })
+          if ($warned) { "::warning title=Installer::$($warned -join '%0A')" }
+          $built = [bool](Select-String -Path install.log -Pattern '^\s*Compiling |npm install')
+          if ($code -ne 0 -or $built) { "::error title=Installer (exit $code, built something $built)::$((Get-Content install.log -Tail 40) -join '%0A')"; exit 1 }
+          "::notice title=The download::$([math]::Round((Get-Item "$env:RUNNER_TEMP\got\MHDE-Windows.zip").Length / 1MB)) MB"
+      - name: Use the app
+        shell: pwsh
+        run: |
+          $node = "$env:LOCALAPPDATA\CppPathWorkbenchNative\tools\node"
+          $env:Path = "$node;$env:Path"
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\pw" | Out-Null
+          npm.cmd install --prefix "$env:RUNNER_TEMP\pw" --no-audit --no-fund playwright-core@1.63.0
+          $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"
+          node test\windows-app.js shots
+      - name: Update it while it's open, then closed
+        shell: pwsh
+        run: |
+          $root = "$env:LOCALAPPDATA\CppPathWorkbenchNative"
+          $exe = "$root\app\window\target\release\mhde.exe"
+          $install = { 'n' | powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:RUNNER_TEMP\MHDE-Windows\windows\Install-Native.ps1" -NoDesktop -NoRust 2>&1 | Tee-Object update.log | Out-Null; $LASTEXITCODE }
+          $p = Start-Process $exe -WorkingDirectory "$root\app" -PassThru; Start-Sleep 5
+          $open = & $install
+          $said = [bool](Select-String -Path update.log -Pattern 'is in use')
+          $kept = Test-Path $exe
+          Stop-Process -Id $p.Id -Force; Start-Sleep 5
+          $closed = & $install
+          $left = @('app.old', 'app.new' | Where-Object { Test-Path "$root\$_" })
+          $result = "open: exit $open, said so $said, still there $kept; closed: exit $closed, left over: $left"
+          if ($open -eq 1 -and $said -and $kept -and $closed -eq 0 -and (Test-Path $exe) -and -not $left) { "::notice title=Updating::$result"; exit 0 }
+          "::error title=Updating::$result%0A$((Get-Content update.log -Tail 25) -join '%0A')"; exit 1
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: windows-download-screenshots
+          path: |
+            shots
+            install.log
+            update.log
 
   rust:
     name: Rust tests
@@ -60,3 +131,44 @@ jobs:
             if ($LASTEXITCODE -ne 0) { $failed = 1; "::error title=$crate::$((Get-Content "$crate.log" -Tail 60) -join '%0A')" }
           }
           exit $failed
+
+  # One prerelease, "windows-build", whose file is replaced each time, so the
+  # link to it never changes. The numbered releases are left alone.
+  publish:
+    name: Publish the download
+    needs: [app, download, rust]
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/dreamy-bohr-ev9s51'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: MHDE-Windows
+      - name: Publish
+        run: |
+          exec 2> >(tee err.log >&2)
+          trap 'sleep 1; echo "::error title=Publishing::$(tail -c 1500 err.log | tr "\n" " ")"' ERR
+          cat > notes.md <<EOF
+          **For Windows 10 and 11 (64-bit Intel or AMD), ready-made.** Built from ${GITHUB_SHA::7} on $(date -u +%F), then installed and used on a clean Windows machine.
+
+          1. Download **MHDE-Windows.zip** below.
+          2. Right-click it and choose *Extract All*.
+          3. Double-click **Install on Windows (no WSL).cmd** in the folder that makes. Windows may warn that it doesn't know the file: *More info*, then *Run anyway*.
+
+          The app comes built. The compilers (clang, gcc, gdb, CMake, Rust...) are still downloaded from their own projects while it installs. To update, do the same with a newer one.
+
+          SHA-256: \`$(sha256sum MHDE-Windows.zip | cut -d" " -f1)\`
+          EOF
+          if gh release view windows-build > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows-build" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release upload windows-build MHDE-Windows.zip --clobber
+            gh release edit windows-build --notes-file notes.md --prerelease
+          else
+            gh release create windows-build MHDE-Windows.zip --target "$GITHUB_SHA" --title "MHDE for Windows (latest build)" --notes-file notes.md --prerelease
+          fi
+          echo "::notice title=Published::https://github.com/$GH_REPO/releases/download/windows-build/MHDE-Windows.zip"

@@ -31,6 +31,8 @@
 #   app               the app itself. Its window is built here with Rust and
 #                     drawn by WebView2 (Edge's engine, part of Windows);
 #                     Electron's window is there too, in case
+# In the ready-made download (MHDE-Windows.zip) the app comes built, as
+# app.zip next to the windows folder: nothing is compiled, and npm isn't used.
 # Each download is a pinned version, checked against the SHA-256 its project
 # publishes (Node.js's SHASUMS256.txt, GitHub's release digests).
 #
@@ -66,6 +68,8 @@ $StartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) "$AppName (Win
 $DesktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName (Windows).lnk"
 $OldLinks = @((Join-Path ([Environment]::GetFolderPath('Programs')) "$OldAppName (Windows)"), (Join-Path ([Environment]::GetFolderPath('Desktop')) "$OldAppName (Windows).lnk"))
 $Source = Split-Path -Parent $PSScriptRoot
+$ReadyMade = Join-Path $Source 'app.zip'            # only in the ready-made download
+$Built = Test-Path -LiteralPath $ReadyMade
 
 function Say([string]$text) { Write-Host ''; Write-Host "==> $text" -ForegroundColor Green }
 function Warn([string]$text) { Write-Host "!!! $text" -ForegroundColor Yellow }
@@ -378,6 +382,37 @@ if ($NoPath) {
 
 # ------------------------------------------------------------------ the app
 Say "The app, into $App"
+$RustWindow = Join-Path $App 'window\target\release\mhde.exe'
+$HaveWindow = $false
+if ($Built) {
+# Unpacked next to the old one, then swapped with it: if something goes wrong,
+# the MHDE you had is still there.
+$fresh = Join-Path $Root 'app.new'
+$old = Join-Path $Root 'app.old'
+foreach ($p in @($fresh, $old)) { if (Test-Path -LiteralPath $p) { Remove-Item -Recurse -Force -LiteralPath $p } }
+New-Item -ItemType Directory -Force -Path $fresh | Out-Null
+Write-Host 'unpack    the app, ready-made'
+if (Test-Path $tar) {
+    & $tar -xf $ReadyMade -C $fresh
+    if ($LASTEXITCODE -ne 0) { Fail "Unpacking the app failed (tar exit $LASTEXITCODE). Download MHDE-Windows.zip again." }
+} else { Expand-Archive -LiteralPath $ReadyMade -DestinationPath $fresh -Force }
+foreach ($f in @('package.json', 'web\dist\app.js', 'window\target\release\mhde.exe', 'window\target\release\WebView2Loader.dll', 'backend\target\release\mhde-backend.exe', 'node_modules\electron\dist\electron.exe')) {
+    if (-not (Test-Path (Join-Path $fresh $f))) { Fail "$f is missing from the download. An antivirus may have taken it; otherwise download MHDE-Windows.zip again." }
+}
+if (Test-Path -LiteralPath $App) {
+    try { [IO.Directory]::Move($App, $old) }
+    catch { Fail "The MHDE that's there now is in use. Close it (and any terminal in $App), then run this again.`n    ($($_.Exception.Message))" }
+}
+try { [IO.Directory]::Move($fresh, $App) }
+catch {
+    $why = $_.Exception.Message
+    if (Test-Path -LiteralPath $old) { [IO.Directory]::Move($old, $App) }
+    Fail "Couldn't put the app in place: $why"
+}
+if (Test-Path -LiteralPath $old) { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $old }
+$HaveWindow = $true
+Write-Host "Copied to $App"
+} else {
 if (-not (Test-Path (Join-Path $Source 'package.json'))) { Fail "Can't find the app next to this script ($Source)." }
 New-Item -ItemType Directory -Force -Path $App | Out-Null
 # /MIR: the same files as the download; node_modules and the built page are
@@ -413,8 +448,6 @@ try {
     if ($LASTEXITCODE -ne 0) { Fail 'Building the app''s page failed.' }
     # The Rust backend and window, compiled here. If that doesn't work, the
     # app still starts, with Electron's window and the Node backend.
-    $RustWindow = Join-Path $App 'window\target\release\mhde.exe'
-    $HaveWindow = $false
     if (-not $NoRust -and (Test-Path $rustupExe)) {
         Say 'The app''s window, in Rust (a few minutes the first time)'
         & (Join-Path $Tools 'node\node.exe') scripts\rust.js build
@@ -422,6 +455,7 @@ try {
         if (-not $HaveWindow) { Warn 'The Rust window didn''t build (see above), so the shortcut opens Electron''s. If MHDE is open, close it and run this again.' }
     }
 } finally { Pop-Location }
+}
 
 # ------------------------------------------------------------------ the shortcuts
 Say 'Start menu and desktop'
@@ -464,7 +498,8 @@ Write-Host ''
 Write-Host "Done. Start $AppName (Windows) from the Start menu or your desktop." -ForegroundColor Cyan
 Write-Host 'Your notes vault can stay in Documents or OneDrive: add it in Guides -> Add a vault.'
 if (-not $NoPath) { Write-Host 'clang++, gcc, gdb, cmake, git and cargo now work in any NEW terminal window (ones already open keep the old PATH).' }
-Write-Host "To update later: download the new version and run 'Install on Windows (no WSL).cmd' again."
+if ($Built) { Write-Host "To update later: download MHDE-Windows.zip again, extract it, and run 'Install on Windows (no WSL).cmd'." }
+else { Write-Host "To update later: download the new version and run 'Install on Windows (no WSL).cmd' again." }
 if ($HaveWindow) { Write-Host 'If the new window has a problem, "MHDE with the old window (Electron)" is in the Start menu too.' }
 if (Ask 'Start it now?') {
     if ($HaveWindow) { Start-Process -FilePath $program -WorkingDirectory $App }

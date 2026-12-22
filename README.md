@@ -267,6 +267,16 @@ with your Windows account: run it, then install with `-Proxy http://localhost:31
 
 ### Windows without WSL
 
+**The quick way:** download
+[MHDE-Windows.zip](https://github.com/mcfez216/workbench/releases/download/windows-build/MHDE-Windows.zip),
+right-click it → *Extract All*, and double-click **`Install on Windows (no WSL).cmd`**
+in the folder that makes. The app comes built, so nothing is compiled; the
+compilers below are still downloaded. Windows may warn that it doesn't know
+the file (it isn't signed): *More info* → *Run anyway*. To update, close MHDE
+and do the same with a newer download.
+
+From a copy of this repository, the same file builds the app on your PC instead.
+
 Double-click **`Install on Windows (no WSL).cmd`**. No administrator rights:
 everything goes in `%LOCALAPPDATA%\CppPathWorkbenchNative`. It downloads a
 portable toolchain, each piece a pinned version checked against the SHA-256
@@ -296,8 +306,8 @@ Windows sign-in; if one is blocked, the installer says where to download it
 by hand and where to put it. *Uninstall McFez's HomeBrew Development Environment (MHDE)* removes it all
 (your settings, notes and code stay).
 
-**The window.** The installer compiles the app's own window (`mhde.exe`, in
-Rust; a few minutes the first time). It uses WebView2, the Edge engine Windows
+**The window.** The app's own window is `mhde.exe`, in Rust: ready-made in
+the download, or compiled by the installer (a few minutes the first time). It uses WebView2, the Edge engine Windows
 already has, instead of Electron's own copy of Chromium. If something is wrong
 with it, *MHDE with the old window (Electron)* is next to it in the Start menu.
 With `-NoRust`, or if it doesn't compile, the shortcut opens Electron's.
