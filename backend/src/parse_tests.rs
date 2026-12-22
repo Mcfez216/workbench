@@ -11,7 +11,13 @@ fn parse(text: &str) -> Value {
     for line in text.split('\n') {
         p.line(line);
     }
-    json!(p.problems())
+    let mut problems = json!(p.problems());
+    for p in problems.as_array_mut().unwrap() {
+        // Windows' own way of writing the same path
+        let file = p["file"].as_str().unwrap_or("").replace('\\', "/");
+        p["file"] = json!(file);
+    }
+    problems
 }
 
 /// Each problem as "file:line:col severity source message"
@@ -39,7 +45,8 @@ fn a_template_error_moves_to_your_line() {
     // g++ names your line first, clang afterwards
     let gcc = "t.cpp:6:11:   required from here\n/usr/include/c++/13/bits/stl_function.h:408:20: error: no match for 'operator<'";
     let clang = "/usr/include/c++/v1/map:372:16: error: invalid operands\n/w/t.cpp:6:11: note: in instantiation of 'x' requested here";
-    for (text, first_note) in [(gcc, "inside the library: stl_function.h:408"), (clang, "inside the library: map:372")] {
+    let windows = clang.replace("/usr/", "/x/tools/llvm-mingw/");
+    for (text, first_note) in [(gcc, "inside the library: stl_function.h:408"), (clang, "inside the library: map:372"), (&windows, "inside the library: map:372")] {
         let p = parse(text);
         assert_eq!((&p[0]["file"], &p[0]["line"], &p[0]["col"], &p[0]["moved"]), (&json!("/w/t.cpp"), &json!(6), &json!(11), &json!(true)));
         assert_eq!(p[0]["notes"][0]["message"], first_note);

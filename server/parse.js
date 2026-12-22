@@ -46,7 +46,10 @@ const SAN_SECTION = /^(freed by thread|previously allocated by thread|allocated 
 const SAN_STAGE = { 'freed by thread': 'freed here', 'previously allocated by thread': 'allocated here', 'allocated by thread': 'allocated here' };
 // g++'s template backtrace: the line in YOUR code that started it
 const REQUIRED = /^(.+?):(\d+):(\d+):\s+required (?:from|by) (here|.*)$/;
-const SYSTEM = (f) => f.startsWith('/usr/') || /\/_deps\//.test(f);
+// (Windows: C:\...\llvm-mingw\include\c++\v1\map)
+const slashed = (f) => f.replace(/\\/g, '/');
+const LIBRARY = /^\/usr\/|\/_deps\/|\/include\/c\+\+\/|\/(llvm-mingw|w64devkit)\//;
+const SYSTEM = (f) => LIBRARY.test(slashed(f));
 const RUST_DIAG = /^(error|warning)(?:\[([EW]\d{4})\])?: (.*)$/;
 const RUST_AT = /^\s*--> (.+?):(\d+):(\d+)\s*$/;
 const RUST_NOTE = /^\s*= (note|help): (.*)$/;
@@ -56,12 +59,12 @@ const RUST_LABEL = /^\s*\|[\s|]*[-^]+\s+(\S.*)$/;           // "  |         - va
 // Summary lines that look like diagnostics but point at nothing
 const RUST_SUMMARY = /^(aborting due to|could not compile|\d+ warnings? emitted|build failed|unused manifest key|Some errors have detailed explanations|For more information about this error|the lint level is defined)/;
 // A panic inside the standard library (or a dependency) isn't your line
-const RUST_SYSTEM = (f) => /^\/rustc\/|\/\.rustup\/|\/\.cargo\/registry\//.test(f);
+const RUST_SYSTEM = (f) => /^(\w:)?\/rustc\/|\/\.?rustup\/|\/\.?cargo\/registry\//.test(slashed(f));
 
 // Frames in the C++ library, the sanitizer runtime or a fetched dependency
 // aren't where your bug is; the first frame in your own code is.
 function userFrame(file) {
-  return !file.startsWith('/usr/') && !/\/_deps\//.test(file) && !/sanitizer_common|asan_|ubsan_|lsan_/.test(file);
+  return !SYSTEM(file) && !/sanitizer_common|asan_|ubsan_|lsan_/.test(file);
 }
 
 const SEVERITY = { 'fatal error': 'error', error: 'error', warning: 'warning', note: 'info', remark: 'info',

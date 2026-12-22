@@ -17,7 +17,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Run the installer
         shell: pwsh
         run: |
@@ -36,7 +36,7 @@ jobs:
           npm.cmd install --prefix "$env:RUNNER_TEMP\pw" --no-audit --no-fund playwright-core@1.63.0
           $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"
           node test\windows-app.js shots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: windows-screenshots
@@ -49,7 +49,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: cargo test (the same toolchain as the installer's)
         shell: pwsh
         run: |

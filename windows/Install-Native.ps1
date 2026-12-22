@@ -227,7 +227,10 @@ function Web([string]$url, [string]$outFile) {
     $a = @{ Uri = $url; UseBasicParsing = $true; Headers = @{ 'User-Agent' = 'cpp-path-workbench-installer' } }
     if ($Proxy -and -not $NoProxy) { $a.Proxy = $Proxy; $a.ProxyUseDefaultCredentials = $true }
     if ($outFile) { $a.OutFile = $outFile; Invoke-WebRequest @a | Out-Null; return $null }
-    return (Invoke-WebRequest @a).Content
+    # a file it doesn't know as text comes as bytes
+    $c = (Invoke-WebRequest @a).Content
+    if ($c -is [byte[]]) { return [Text.Encoding]::ASCII.GetString($c) }
+    return $c
 }
 
 # The SHA-256 the project publishes for a download, or '' if it can't be had
@@ -235,7 +238,6 @@ function ExpectedHash($pin) {
     try {
         if ($pin.Sums) {
             $sums = Web $pin.Sums
-            if ($sums -is [byte[]]) { $sums = [Text.Encoding]::ASCII.GetString($sums) }
             foreach ($line in ($sums -split "`n")) {
                 if ($line -match ('^([0-9a-f]{64})\s+' + [regex]::Escape($pin.File) + '\s*$')) { return $Matches[1] }
             }
@@ -297,6 +299,12 @@ foreach ($pin in $Pins) {
     if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
     Set-Content -Encoding ASCII -Path $stamp -Value $pin.File
 }
+# Rust links through a program of this name. The first one on PATH wins, over
+# the one that comes with Rust, and these two (in llvm-mingw it's really clang)
+# don't have the libraries Rust asks for: "unable to find library -lgcc_eh".
+foreach ($d in @('llvm-mingw\bin', 'w64devkit\bin')) {
+    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Tools "$d\x86_64-w64-mingw32-gcc.exe")
+}
 
 # ------------------------------------------------------------------ Rust
 # rustup-init.exe, checked against the .sha256 rust-lang.org publishes next
@@ -321,7 +329,6 @@ if ($NoRust) {
         $want = ''
         try {
             $sum = Web "$rustupFrom.sha256"
-            if ($sum -is [byte[]]) { $sum = [Text.Encoding]::ASCII.GetString($sum) }
             $want = ([string]$sum).Trim().Split(' ')[0].ToLower()
         } catch { $want = '' }
         if (-not (Test-Path $rFile)) {

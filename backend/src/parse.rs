@@ -201,7 +201,8 @@ patterns! {
     // Summary lines that look like diagnostics but point at nothing
     RUST_SUMMARY = r"^(aborting due to|could not compile|\d+ warnings? emitted|build failed|unused manifest key|Some errors have detailed explanations|For more information about this error|the lint level is defined)";
     // A panic inside the standard library (or a dependency) isn't your line
-    RUST_SYSTEM = r"^/rustc/|/\.rustup/|/\.cargo/registry/";
+    RUST_SYSTEM = r"^(\w:)?/rustc/|/\.?rustup/|/\.?cargo/registry/";
+    LIBRARY = r"^/usr/|/_deps/|/include/c\+\+/|/(llvm-mingw|w64devkit)/";
     PANIC = r"^thread '(.*?)'(?: \(\d+\))? panicked at (.+?):(\d+):(\d+):\s*$";
 }
 
@@ -216,11 +217,12 @@ fn number(m: &Captures, i: usize, or: u64) -> u64 {
 
 /// Where your bug isn't: the C++ library, and what CMake downloaded
 fn system(file: &str) -> bool {
-    file.starts_with("/usr/") || file.contains("/_deps/")
+    // Windows: C:\...\llvm-mingw\include\c++\v1\map
+    LIBRARY.is_match(&file.replace('\\', "/"))
 }
 /// Nor is it inside the sanitizer itself
 fn your_frame(file: &str) -> bool {
-    !file.starts_with("/usr/") && !RUNTIME_FILE.is_match(file)
+    !system(file) && !RUNTIME_FILE.is_match(file)
 }
 fn error_or_warning(is_error: bool) -> Severity {
     if is_error { Error } else { Warning }
@@ -486,7 +488,7 @@ impl Parser {
     fn starts(&mut self, line: &str) -> bool {
         if let Some(m) = PANIC.captures(line) {
             let mut at = self.place(&m, 2);
-            if RUST_SYSTEM.is_match(&at.file) {
+            if RUST_SYSTEM.is_match(&at.file.replace('\\', "/")) {
                 at.file.clear();
             }
             let message = match part(&m, 1) {
