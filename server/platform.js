@@ -71,7 +71,11 @@ function setupPath(env = process.env) {
   if (!env.CARGO_HOME && fs.existsSync(path.join(t, 'cargo'))) env.CARGO_HOME = path.join(t, 'cargo');
   const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
   const now = (env[key] || '').split(';');
-  env[key] = [...have.filter((d) => !now.includes(d)), ...now].filter(Boolean).join(';');
+  // first even if they're on it already: the installer puts them at the end of
+  // your PATH, after Git's own sh or another compiler you may have
+  const same = (d) => d.replace(/[\\/]+$/, '').toLowerCase();
+  const ours = new Set(have.map(same));
+  env[key] = [...have, ...now.filter((d) => d && !ours.has(same(d)))].join(';');
   return have;
 }
 

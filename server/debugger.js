@@ -47,6 +47,17 @@ function skips(lang) {
   return ['skip -gfi /usr/include/*', 'skip -gfi /usr/include/*/*', 'skip -gfi /usr/include/*/*/*', 'skip -gfi /usr/include/c++/*/*', 'skip -gfi /usr/include/c++/*/bits/*', 'skip -rfu ^std::'];
 }
 
+// On Windows AddressSanitizer runs on access violations: it makes its memory
+// as it's touched, from the first moment. gdb would stop at each one, so for
+// a program that has it (a CMake project's Debug build) they go to
+// AddressSanitizer, which reports the real ones itself.
+function gdbCommands(exe) {
+  if (!platform.WIN) return [];
+  let usesAsan = false;
+  try { usesAsan = fs.readFileSync(exe).includes('libclang_rt.asan_dynamic'); } catch (e) { /* gdb will say */ }
+  return usesAsan ? ['handle SIGSEGV nostop noprint pass'] : [];
+}
+
 // A terminal tab whose tty the program uses for stdin and stdout
 async function ttyTerminal(title) {
   if (platform.WIN) return null;
@@ -198,7 +209,7 @@ async function start({ file, line, root, target, args = '', breakpoints }) {
     if (args) await g.cmd(`-exec-arguments ${args}`);
     if (term && term.tty) await g.cmd(`-inferior-tty-set ${term.tty}`);
     if (platform.WIN) await g.cmd('-gdb-set new-console on').catch(() => {});
-    for (const k of skips(r.lang)) await g.cmd(`-interpreter-exec console ${mi(k)}`).catch(() => {});
+    for (const k of [...gdbCommands(r.exe), ...skips(r.lang)]) await g.cmd(`-interpreter-exec console ${mi(k)}`).catch(() => {});
     for (const f of bps.keys()) await insertBreakpoints(f);
     // every Rust panic goes through panic_fmt (rust_panic's name moves between versions)
     if (r.lang === 'rust') for (const f of ['core::panicking::panic_fmt', 'rust_panic']) await g.cmd(`-break-insert -f ${mi(f)}`).catch(() => {});
@@ -308,7 +319,7 @@ function init(a) {
 // Windows paths turned to forward slashes, and PATH should keep its own.
 async function prepare(p) {
   const r = await require('./cmake').debug({ ...p, prepare: true });
-  return r.ok ? { ...r, env: JSON.stringify(process.env) } : r;
+  return r.ok ? { ...r, env: JSON.stringify(process.env), gdbCommands: gdbCommands(r.exe) } : r;
 }
 
 module.exports = { init, prepare };

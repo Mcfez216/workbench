@@ -150,6 +150,9 @@ struct Prepared {
     cwd: String,
     gdb: String,
     main_break: String,
+    /// Anything else gdb should be told first
+    #[serde(default)]
+    gdb_commands: Vec<String>,
     target: String,
     lang: String,
     #[serde(default)]
@@ -371,8 +374,8 @@ impl Debugger {
         if cfg!(windows) {
             let _ = gdb.ask("-gdb-set new-console on").await;
         }
-        for skip in skips(&ready.lang) {
-            let _ = gdb.ask(&format!("-interpreter-exec console {}", quoted(skip))).await;
+        for command in ready.gdb_commands.iter().map(String::as_str).chain(skips(&ready.lang).iter().copied()) {
+            let _ = gdb.ask(&format!("-interpreter-exec console {}", quoted(command))).await;
         }
         let files: Vec<String> = self.desk.lock().unwrap().breakpoints.keys().cloned().collect();
         for file in files {

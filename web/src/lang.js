@@ -30,6 +30,8 @@ export function buildKeys(id = current) {
   if (id === 'rust') return { compiler: null, std: 'rustEdition' };
   return { compiler: 'compiler', std: 'std' };
 }
+// The compiler and standard in Settings, for each language
+export function buildSettings() { return { ...build }; }
 export function defaultStd(id = current) { return id === 'c' ? 'c17' : id === 'rust' ? '2024' : 'c++20'; }
 
 // "C17 · gcc" / "C++20 · g++" / "Edition 2024 · rustc": what a lone file of this language builds with

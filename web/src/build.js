@@ -7,7 +7,7 @@ import { call, on } from './rpc.js';
 import { h, clear, prompt, toast, dialog, debounce, pathText, choices } from './ui.js';
 import { panel, tabs, command, runCommand, status, sidebar } from './layout.js';
 import { activeEditor, openFile, goTo, setFileDiagnostics, createView, languageFor, registerSandboxView, markRuntime } from './editor.js';
-import { language, langInfo, onLanguageChange, ORDER, buildKeys, defaultStd } from './lang.js';
+import { language, langInfo, onLanguageChange, ORDER, buildKeys, buildSettings, defaultStd } from './lang.js';
 import { explain, explanationBox, remember } from './explain.js';
 import { setDiagnostics } from '@codemirror/lint';
 import { EditorView, Decoration } from '@codemirror/view';
@@ -460,7 +460,7 @@ function openSandbox(snippetName) {
         if (this.asmOn) this.refreshAsm(true);
         if (tabs.activeId === 'sandbox') setTimeout(() => this.view && this.view.focus(), 0);
       };
-      this.compiler.addEventListener('change', () => { const k = buildKeys(this.langId).compiler; if (k) this.opts[k] = this.compiler.value; saveOpts(); if (this.asmOn) this.refreshAsm(true); });
+      this.compiler.addEventListener('change', () => { const k = buildKeys(this.langId).compiler; if (k) { this.opts[k] = this.compiler.value; this.opts.picked = { ...this.opts.picked, [k]: this.compiler.value }; } saveOpts(); if (this.asmOn) this.refreshAsm(true); });
       this.std.addEventListener('change', () => { this.opts[buildKeys(this.langId).std] = this.std.value; saveOpts(); if (this.asmOn) this.refreshAsm(true); });
       this.opt.addEventListener('change', () => { this.opts.opt = this.opt.value; saveOpts(); if (this.asmOn) this.refreshAsm(true); });
       this.pick.addEventListener('change', () => {
@@ -504,7 +504,10 @@ function openSandbox(snippetName) {
       };
       this.unlisten = onLanguageChange((l) => { if (l !== this.langId) this.useLang(l); });
       this.ready = call('state.get', { key: 'sandbox.opts', fallback: {} }).then(async (o) => {
-        this.opts = { compiler: 'g++', std: 'c++20', cCompiler: 'gcc', cStd: 'c17', rustEdition: '2024', opt: '-O1', ...o };
+        // the compilers in Settings, unless you picked another here (on Windows
+        // that's clang: g++ there has no AddressSanitizer)
+        const { compiler, cCompiler } = buildSettings();
+        this.opts = { std: 'c++20', cStd: 'c17', rustEdition: '2024', opt: '-O1', ...o, compiler, cCompiler, ...o.picked };
         this.opt.value = this.opts.opt;
         await this.useLang(language(), snippetName);
         if (o.asm) this.toggleAsm(true);

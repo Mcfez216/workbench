@@ -62,14 +62,14 @@ function toolchain(lang, { compiler, std } = {}) {
 const NO_SANITIZERS = (flags) => flags.filter((f) => !/^-fsanitize/.test(f));
 
 // variant: 'run' (Settings' sandbox flags: warnings + sanitizers),
-// 'debug' (the same, -O0 -g), 'valgrind' (no sanitizers: they and valgrind
+// 'debug' (the same, -O0 -g; no sanitizers on Windows), 'valgrind' (no sanitizers: they and valgrind
 // don't mix), 'release' (-O2, no sanitizers)
 function singleArgs(file, variant = 'run') {
   const cfg = config.get();
   const tc = toolchain(isC(file) ? 'c' : 'cpp');
   let flags = platform.sanitizerFlags([...cfg.build.sandboxFlags], { cc: tc.cc });
   if (variant === 'valgrind') flags = [...NO_SANITIZERS(flags).filter((f) => !/^-O/.test(f)), '-O0', '-g'];
-  if (variant === 'debug') flags = [...flags.filter((f) => !/^-O/.test(f)), '-O0', '-g'];
+  if (variant === 'debug') flags = [...(platform.WIN ? NO_SANITIZERS(flags) : flags).filter((f) => !/^-O/.test(f)), '-O0', '-g'];   // Windows: see gdbCommands in debugger.js
   if (variant === 'release') flags = [...NO_SANITIZERS(flags).filter((f) => !/^-O|^-g$/.test(f)), '-O2'];
   // ThreadSanitizer: data races between threads. It can't share a program
   // with ASan, and wants a little optimisation to keep its reports readable

@@ -1256,6 +1256,12 @@ async function test(name, fn) {
     `], { cwd: path.join(__dirname, '..'), env: { ...process.env, WORKBENCH_PLATFORM: 'win32', CPW_TOOLS: tools, PATH: 'C:\\Windows\\System32' }, encoding: 'utf8' }));
     assert.deepStrictEqual(out.have.map((d) => path.relative(tools, d)), ['llvm-mingw/bin', 'llvm-mingw/x86_64-w64-mingw32/bin', 'w64devkit/bin', 'node'], 'only the folders that are there, llvm-mingw first');
     assert.strictEqual(out.path, [...out.have, 'C:\\Windows\\System32'].join(';'));
+    // on your PATH already, at the end (the installer): still first here, once
+    const env2 = { CPW_TOOLS: tools, Path: ['C:\\Git\\usr\\bin', `${out.have[2]}\\`, out.have[0].toUpperCase()].join(';') };
+    execFileSync(process.execPath, ['-e', `
+      const env = JSON.parse(process.argv[1]); const have = require('./server/platform').setupPath(env);
+      require('assert').strictEqual(env.Path, [...have, 'C:\\\\Git\\\\usr\\\\bin'].join(';'));
+    `, JSON.stringify(env2)], { cwd: path.join(__dirname, '..'), env: { ...process.env, WORKBENCH_PLATFORM: 'win32' }, stdio: 'pipe' });
     assert.deepStrictEqual(out.cc, { compiler: 'clang++', cCompiler: 'clang' });
     assert.strictEqual(out.fam, 'windows');
     assert.match(out.vg, /doesn't exist for Windows: the sanitizers/);
