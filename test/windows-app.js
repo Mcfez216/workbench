@@ -106,6 +106,13 @@ function crashTrace(app) {
     }
   };
   const shot = (name) => page.screenshot({ path: path.join(shots, `${name}.png`) });
+  const command = async (title) => {
+    await page.keyboard.press('Control+Shift+p');
+    await page.waitForSelector('.dialog input');
+    await page.locator('.dialog input').fill(title);
+    await until(`"${title}" to come first`, async () => (await page.locator('.dialog [aria-selected="true"], .dialog .sel').first().innerText().catch(() => '')).includes(title), 10000);
+    await page.keyboard.press('Enter');
+  };
   const open = async (file) => {
     // out of the terminal first: there, Ctrl+P is the shell's
     await page.locator('.tab.active').first().click();
@@ -186,7 +193,7 @@ function crashTrace(app) {
     await page.waitForFunction(() => !/Stopped at/.test(document.querySelector('.dbg-state')?.innerText || ''), null, { timeout: 15000 });
   });
   await step('Music opens in its own window, and says what it is', async () => {
-    await page.keyboard.press('Control+Shift+p'); await page.keyboard.type('Music'); await wait(500); await page.keyboard.press('Enter');
+    await command('Music');
     await until('its web view\'s own folder', () => fs.existsSync(path.join(data, 'music')), 15000);
     await wait(6000);
     assert.strictEqual(ended, null, 'the app stopped');
@@ -227,7 +234,7 @@ function crashTrace(app) {
     }, 60000);
     page = await attach();
     await wait(2000);
-    await page.keyboard.press('Control+Shift+p'); await page.keyboard.type('Check for updates'); await wait(500); await page.keyboard.press('Enter');
+    await command('Check for updates');
     await page.waitForSelector('.dialog button:has-text("Update now")', { timeout: 60000 });
     assert.match(await page.locator('.dialog').innerText(), /A change to test with/);
     assert.doesNotMatch(await page.locator('.dialog').innerText(), /What you have/);

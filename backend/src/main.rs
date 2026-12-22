@@ -8,19 +8,27 @@
 //! which half answered.
 //!
 //! Reading order: `rpc` (messages in and out), `state` (the smallest group of
-//! methods), `files`, `http`, `node`, `parse`, `run`,
-//! `terminal`, `gdb`, `debugger`, `update`.
+//! methods), `config`, `files`, `guides`, `git`, `http`, `node`, `parse`,
+//! `run`, `terminal`, `gdb`, `debugger`, `lsp`, `update`. `system` knows how
+//! Linux, OpenBSD and Windows differ.
 
+mod about;
+mod config;
 mod debugger;
 mod files;
 mod gdb;
+mod git;
+mod guides;
 mod http;
+mod lsp;
 mod node;
 mod parse;
 mod paths;
+mod roots;
 mod rpc;
 mod run;
 mod state;
+mod system;
 mod terminal;
 mod update;
 
@@ -88,7 +96,9 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), String> {
     let o = options()?;
-    paths::setup_windows_path();
+    system::setup_windows_path();
+    // before the Node half starts: it reads the same file
+    let config = Arc::new(config::Config::load(&o.root));
 
     // 127.0.0.1 only: this program can run a shell, so nothing outside this
     // computer may reach it. The token keeps out everything inside it.
@@ -104,7 +114,9 @@ async fn run() -> Result<(), String> {
     let mut node = node::Node::start(&o.node, &o.root, windows.clone(), runs.clone(), terminals.clone()).await?;
     let state = Arc::new(state::State::open(paths::data_dir().join("state.json")));
     let debugger = debugger::Debugger::new(windows.clone(), terminals.clone(), node.sender());
-    let app = Arc::new(rpc::App { windows, debugger: debugger.clone(), node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone(), update: Arc::new(update::Update::new(&o.root)) });
+    let lsp = lsp::Servers::new(windows.clone(), config.clone());
+    let app = Arc::new(rpc::App { windows, debugger: debugger.clone(), node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone(), update: Arc::new(update::Update::new(&o.root)),
+        guides: Arc::new(guides::Guides::new(config.clone())), lsp: lsp.clone(), config, root: o.root.clone() });
 
     let server = http::router(app.clone(), o.root.join("web"), origin.clone(), token.clone());
     tokio::spawn(async move { axum::serve(listener, server).await });
@@ -127,6 +139,7 @@ async fn run() -> Result<(), String> {
     state.save_now();
     debugger.stop().await;
     terminals.stop_all();
+    lsp.stop_all();
     runs.stop_all().await;
     node.stop().await;
     Ok(())

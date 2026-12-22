@@ -13,11 +13,16 @@ Object.assign(process.env, { HOME, USERPROFILE: HOME, CPW_NO_BUNDLED_VAULTS: '1'
 delete process.env.XDG_CONFIG_HOME;
 delete process.env.XDG_DATA_HOME;
 
+const VAULTS = path.join(__dirname, '..', 'vaults');
+// so that the same commit gets the same number twice
+Object.assign(process.env, { GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-12-01T10:00:00Z', GIT_COMMITTER_DATE: '2026-12-01T10:00:00Z', USER: 'someone', GIT_AUTHOR_NAME: 'T', GIT_COMMITTER_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.org', GIT_COMMITTER_EMAIL: 't@example.org' });
+
 const { connect } = require('./client');
 const node = require('../server/index');
 const rust = require('../server/launch');
 
 // Two folders with the same things in them, one for each backend
+const SETTINGS = path.join(HOME, '.config', 'cpp-path-workbench', 'config.json');
 function world(name) {
   const w = path.join(HOME, name);
   const put = (f, text, mode) => { const p = path.join(w, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); if (mode) fs.chmodSync(p, mode); };
@@ -36,6 +41,20 @@ function world(name) {
   put('empty', '');
   put('big', Buffer.alloc(8 * 1024 * 1024 + 1, 'a'));
   put('stale', 'x', 0o640);
+  // notes: a vault with the odd things in it, next to the course vaults
+  put('notes/Start Here.md', '---\ntags: [One, "two"]\nphase: 3\n---\n# Start\nSee [[Pointers|this]], [[Phase 1/1.10 Ten#part]], [[Nowhere]] and `[[code]]`. #three/ (#Четыре)\n```cpp\n[[nodiscard]] #no\n```\n- [ ] first\n> - [x] second\n```\n- [ ] not a box\n```\n1. [ ] third\n');
+  put('notes/Phase 1/1.10 Ten.md', '> [!question]- Why ten?\n> Because.\n>\n> [[Start Here]]\n\n> [!abstract] Why this matters\n> It does.\n');
+  put('notes/Phase 1/1.9 Nine.md', '---\ntags:\n  - a\n  - \'#b\'\n---\n[[../Start Here]] [[Phase 1/1.10 Ten.md]] [[1.9 Nine]]\r\n~~~\nnever closed\n');
+  put('notes/Phase 2/Phase Gates.md', '## Gate 1\n> [!question] One?\n> 1\n## Gate 2\n> [!question] Two?\n');
+  put('notes/Pointers.md', 'tags: x\n[[Start Here\\|table]]\n');
+  put('notes/Cheat Sheet Test.md', '## Which\n| Need | Use | |\n|---|:--|\n| a \\| b | c | d |\n| | no |\n\n| | X |\n|--|--|\n| y | z |\n');
+  put('notes/Parked/Old.md', '> [!question] no?\n> no\n');
+  put('notes/Templates/Note Template.md', '---\ntags: [note]\n---\nMade {{date}} for {{ title }}: $& $1\n');
+  put('notes/_code/a/x.c', 'int x;\n'); put('notes/.obsidian/x.md', 'no');
+  put('lsp/top/CMakeLists.txt', ''); put('lsp/top/sub/CMakeLists.txt', ''); put('lsp/top/sub/a.c', ''); put('lsp/top/build/CMakeCache.txt', `CMAKE_HOME_DIRECTORY:INTERNAL=${w}/lsp/top\n`); put('lsp/top/build/_deps/x/x.c', '');
+  put('lsp/flags/compile_flags.txt', ''); put('lsp/flags/deep/er/a.cpp', ''); put('lsp/crate/Cargo.toml', ''); put('lsp/crate/src/main.rs', ''); put('lsp/alone.rs', '');
+  put('fake-lsp.js', `let b = ''; process.stdin.on('data', (d) => { b += d; const m = b.match(/Content-Length: (\\d+)\\r\\n\\r\\n([^]*)/); if (!m || Buffer.byteLength(m[2]) < +m[1]) return; b = ''; if (m[2] === 'stop') process.exit(3); const r = 'é→ ' + m[2]; process.stdout.write('Content-Type: x\\r\\nContent-Length: ' + Buffer.byteLength(r) + '\\r\\n\\r\\n' + r + 'Content-Length: 2\\r\\n\\r\\n{}'); });`);
+  put('repo/a b.txt', 'one\ntwo\nthree\n'); put('repo/gone.txt', 'x\ny\nz\n'); put('repo/dir/é.txt', 'é\n');
   return w;
 }
 
@@ -63,12 +82,42 @@ const questions = (w) => [
   ['state.set', { key: 'k', value: { z: 1.5, a: ['😀', null, '\ud83d'] } }], ['state.get', { key: 'k' }],
   ['state.set', { key: 'n', value: null }], ['state.get', { key: 'n', fallback: 1 }],
   ['no.such', {}], ['files.nope', {}],
+  // settings: what's saved is merged and tidied
+  ['config.get', {}], ['config.save', { fontSize: 20, build: { jobs: 2 }, unknown: { a: 1 }, vault: `${w}/notes/`, folders: ['', ` ${w}/code `], language: 'cobol' }], ['config.get', {}],
+  ['config.save', { vaults: [` ${w}/notes`, `${w}/notes/`, { path: '' }, { path: `${w}/no-such`, name: 'Missing' }, ...fs.readdirSync(VAULTS).map((n) => ({ path: path.join(VAULTS, n), name: n }))], workspace: `${w}/code`, folders: [`${w}/copy`] }],
+  // the course vaults too: a few hundred real notes
+  ['guides.list', {}], ['guides.cards', {}], ['guides.graph', {}], ['guides.graph', { vault: `${w}/notes` }], ['guides.tags', {}], ['guides.tags', { vault: `${w}/notes` }],
+  ...['Start Here', 'phase 1/1.10 ten', 'POINTERS.md', 'nothing'].flatMap((name) => [['guides.read', { name }], ['guides.read', { name, vault: path.join(VAULTS, 'C-Path') }]]),
+  ['guides.read', { file: `${w}/notes/Pointers.md` }], ['guides.read', { file: `${w}/bin` }], ['guides.read', { file: `${w}/notes/../stale` }], ['guides.read', { file: `${w}/notes/none.md` }],
+  ['guides.search', { query: 'POINTER' }], ['guides.search', { query: 'start', limit: 3 }], ['guides.search', { query: 'e', vault: `${w}/notes` }],
+  ...['_code/main.c', 'a/x.c', 'nowhere.c', '../stale'].flatMap((rel) => [['guides.codePath', { rel }], ['guides.codePath', { rel, vault: `${w}/notes` }]]),
+  ['guides.backlinks', { file: `${w}/notes/Start Here.md` }], ['guides.backlinks', { file: `${w}/notes/Phase 1/1.10 Ten.md` }], ['guides.backlinks', { file: `${w}/bin` }],
+  ['guides.create', { vault: `${w}/notes`, name: 'New: one?', folder: 'In/ here' }], ['guides.create', { vault: `${w}/notes`, name: 'New one', folder: 'In/here' }], ['guides.create', { vault: `${w}/notes`, name: '../out' }],
+  ['guides.create', { vault: `${w}/notes`, name: 'Blank', template: false }], ['guides.create', { name: 'Text', text: '---\na: 1\n---\nbody' }], ['guides.create', { name: 'Titled', text: '# Mine\n' }], ['guides.create', { name: 'T2', template: 'nope' }],
+  ['guides.daily', { vault: `${w}/notes` }], ['guides.daily', { vault: `${w}/notes` }],
+  ...[[0, true], [1, false], [2, true, 'third'], [2, true, 'no'], [3, true]].map(([index, done, expectText]) => ['guides.toggleTask', { file: `${w}/notes/Start Here.md`, index, done, expectText }]),
+  ['files.index', { root: `${w}/notes` }], ...['Start Here', 'New one', 'Blank', 'Text', 'Titled', 'T2'].map((name) => ['guides.read', { name }]), ['guides.list', {}],
+  ...['top/sub/a.c', 'top/build/_deps/x/x.c', 'flags/deep/er/a.cpp', 'crate/src/main.rs', 'alone.rs'].map((f) => ['lsp.root', { file: `${w}/lsp/${f}` }]),
+  // git
+  ['git.root', { cwd: `${w}/repo` }], ['git.status', { cwd: `${w}/repo` }], ['git.checkpoints', { cwd: `${w}/repo` }], ['git.checkpoint', { cwd: `${w}/repo` }], ['git.checkpoint', { cwd: `${w}/repo`, init: true, status: 'green' }], ['git.checkpoint', { cwd: `${w}/repo` }],
+  ['files.write', { file: `${w}/repo/a b.txt`, text: 'one\n2\nthree\nfour\n' }], ['files.rename', { from: `${w}/repo/gone.txt`, to: `${w}/repo/new name.txt` }],
+  ['git.status', { cwd: `${w}/repo` }], ['git.diff', { cwd: `${w}/repo` }], ['git.diff', { cwd: `${w}/repo`, file: 'a b.txt', context: 0 }], ['git.diff', { cwd: `${w}/repo`, file: 'new name.txt' }], ['git.diff', { cwd: `${w}/repo`, file: 'dir/é.txt' }],
+  ['git.applyHunk', { cwd: `${w}/repo`, patch: '--- a/a b.txt\n+++ b/a b.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n' }], ['git.status', { cwd: `${w}/repo` }], ['git.diff', { cwd: `${w}/repo`, staged: true }],
+  ['git.applyHunk', { cwd: `${w}/repo`, reverse: true, patch: '--- a/a b.txt\n+++ b/a b.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n' }], ['git.applyHunk', { cwd: `${w}/repo`, patch: 'nonsense' }],
+  ['git.stage', { cwd: `${w}/repo`, paths: ['new name.txt', 'gone.txt', 'a b.txt'] }], ['git.status', { cwd: `${w}/repo` }], ['git.unstage', { cwd: `${w}/repo`, paths: ['a b.txt'] }], ['git.commit', { cwd: `${w}/repo`, message: ' ' }],
+  ['git.commit', { cwd: `${w}/repo`, message: 'A rename\n\nand why' }], ['git.commit', { cwd: `${w}/repo`, message: 'again', signoff: false }], ['git.commit', { cwd: `${w}/repo`, message: 'A better name', amend: true, signoff: false }],
+  ['git.discard', { cwd: `${w}/repo`, paths: ['a b.txt'] }], ['git.discard', { cwd: `${w}/repo`, paths: ['none'] }], ['git.log', { cwd: `${w}/repo` }], ['git.log', { cwd: `${w}/repo`, limit: 1, file: 'new name.txt' }], ['git.diff', { cwd: `${w}/repo`, commit: 'HEAD' }],
+  ['git.switch', { cwd: `${w}/repo`, name: 'side', create: true }], ['git.switch', { cwd: `${w}/repo`, name: 'none' }], ['git.branches', { cwd: `${w}/repo` }], ['git.formatPatch', { cwd: `${w}/repo`, version: 2, cover: true }],
+  ['git.am', { cwd: `${w}/repo`, mbox: 'not a patch' }], ['git.am', { cwd: `${w}/repo`, mbox: 'From: T <t@example.org>\nSubject: [PATCH] By mail\nDate: Tue, 1 Dec 2026 10:00:00 +0000\n\nWhy.\n---\ndiff --git a/a b.txt b/a b.txt\n--- a/a b.txt\n+++ b/a b.txt\n@@ -1,3 +1,3 @@\n-one\n+1\n two\n three\n' }],
+  ['git.log', { cwd: `${w}/repo` }], ['git.checkpoints', { cwd: `${w}/repo`, limit: 3 }], ['git.goBack', { cwd: `${w}/repo`, hash: 'HEAD' }], ['git.goBack', { cwd: `${w}/repo`, hash: null, OLDEST: 1 }], ['files.read', { file: `${w}/repo/a b.txt` }], ['files.stat', { file: `${w}/repo/gone.txt` }], ['git.checkpoints', { cwd: `${w}/repo` }],
+  ['git.log', { cwd: w }], ['git.init', { cwd: `${w}/made` }], ['git.checkpoints', { cwd: `${w}/made` }],
+  ['music.windows', {}],
   ['app.info', {}], ['files.counterpart', { file: `${w}/code/main.c` }],
 ];
 
 // What may differ: the folder's name, and when files were written
 function plain(v, w) {
-  const text = JSON.stringify(v, (k, x) => (k === 'mtime' ? typeof x : x)).split(path.basename(w)).join('WORLD');
+  const text = JSON.stringify(v, (k, x) => (k === 'mtime' || k === 'at' ? typeof x : x)).split(path.basename(w)).join('WORLD');
   // ripgrep searches on several threads: its files come in any order
   return Array.isArray(v) && v[0] && v[0].line ? JSON.parse(text).sort((a, b) => JSON.stringify(a) < JSON.stringify(b) ? -1 : 1) : JSON.parse(text);
 }
@@ -276,15 +325,47 @@ int main(int argc, char **argv)
   return [...got.map((g) => ['debugger', ...g]), ...told.map((t) => ['debugger told', ...t])];
 }
 
+// A pretend language server: messages both ways, a second session, and its end
+async function languageServer(c, w) {
+  const got = [], root = `${w}/lsp`;
+  c.on((ev, d) => { if (ev.startsWith('lsp.')) got.push([ev, plain(d, w)]); });
+  const settled = (n) => new Promise((r) => { const t = setInterval(() => { if (got.length >= n) { clearInterval(t); r(); } }, 10); setTimeout(() => { clearInterval(t); r(); }, 5000); });
+  const ask = async (m, p) => got.push([m, plain(await c.call(m, p).catch((e) => ({ error: e.message })), w)]);
+  const settings = await c.call('config.get');
+  const use = (clangd) => c.call('config.save', { ...settings, clangd: { ...settings.clangd, ...clangd } });
+  await use({ command: process.execPath, args: [`${w}/fake-lsp.js`] });
+  await ask('lsp.start', { root, session: 'a' }); await ask('lsp.start', { root, session: 'a' });
+  await ask('lsp.send', { root, session: 'a', message: '{"é😀":1}' }); await settled(5);
+  await ask('lsp.send', { root, session: 'b', message: 'x' });
+  await ask('lsp.start', { root, session: 'b' }); await settled(8);
+  got.sort((x, y) => (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1));      // the old one's end can come before the answer or after
+  await ask('lsp.send', { root, session: 'b', message: 'stop' }); await settled(10);
+  await ask('lsp.send', { root, session: 'b', message: 'x' });
+  await ask('lsp.start', { root, session: 'c' }); await ask('lsp.stop', { root }); await settled(14);
+  await use({ command: 'no-such-clangd' }); await ask('lsp.start', { root });
+  await use({ enabled: false }); await ask('lsp.start', { root });
+  await use({});
+  return got.filter((g) => !(g[0] === 'lsp.exit' && (g[1].error || g[1].code === -2))).map((g) => ['language server', ...g]);
+}
+
 (async () => {
   const said = [];
   for (const [name, start] of [['node-side', node.startServer], ['rust-side', rust.startServer]]) {
     const w = world(name);
     const c = await connect(start);
     const answers = [];
+    let oldest = null;
     for (const [m, p] of questions(w)) {
-      answers.push([m, plain(p, w), plain(await c.call(m, p).catch((e) => ({ error: e.message })), w)]);
+      if ('OLDEST' in p) p.hash = oldest;
+      const said = await c.call(m, p).catch((e) => ({ error: e.message }));
+      if (m === 'git.checkpoints' && said.list) oldest = said.list.map((x) => x.hash).pop();
+      // a checkpoint says when it was made, each side in its own words: other numbers
+      const same = m.startsWith('git.') ? JSON.parse(JSON.stringify(said).replace(/\b[0-9a-f]{7}([0-9a-f]{33})?\b/g, 'HASH')) : said;
+      answers.push([m, plain(p.hash ? { ...p, hash: 'HASH' } : p, w), plain(same, w)]);
     }
+    answers.push(['settings on disk', null, plain(JSON.parse(fs.readFileSync(SETTINGS, 'utf8')), w), fs.statSync(SETTINGS).mode]);
+    answers.push(...await languageServer(c, w));
+    fs.rmSync(SETTINGS);
     answers.push(['mode of run.sh', null, fs.statSync(path.join(w, 'code/run.sh')).mode, fs.statSync(path.join(w, 'copy/run.sh')).mode]);
     for (const t of await terminals(c, w)) answers.push(['terminal', ...t]);
     answers.push(...await debug(c, w));

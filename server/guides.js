@@ -203,9 +203,9 @@ function frontTags(text) {
   const fm = (text.match(/^---\n([\s\S]*?)\n---/) || [])[1];
   if (!fm) return [];
   const inline = fm.match(/^tags:\s*\[([^\]]*)\]/m);
-  if (inline) return inline[1].split(',').map((t) => t.trim().replace(/^["'#]|["']$/g, '')).filter(Boolean);
+  if (inline) return inline[1].split(',').map((t) => t.trim().replace(/^["']|["']$/g, '').replace(/^#/, '')).filter(Boolean);
   const block = fm.match(/^tags:\s*\n((?:\s+-\s*.*\n?)+)/m);
-  if (block) return block[1].split('\n').map((l) => l.replace(/^\s+-\s*/, '').trim().replace(/^["'#]|["']$/g, '')).filter(Boolean);
+  if (block) return block[1].split('\n').map((l) => l.replace(/^\s+-\s*/, '').trim().replace(/^["']|["']$/g, '').replace(/^#/, '')).filter(Boolean);
   const one = fm.match(/^tags:\s*(\S.*)$/m);
   return one ? one[1].split(/[\s,]+/).map((t) => t.replace(/^#/, '')).filter(Boolean) : [];
 }

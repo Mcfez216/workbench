@@ -13,7 +13,9 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::UNIX_EPOCH;
 
-use icu_collator::{Collator, CollatorBorrowed, options::CollatorOptions};
+use icu_collator::options::CollatorOptions;
+use icu_collator::preferences::CollationNumericOrdering;
+use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -49,7 +51,7 @@ pub fn call(method: &str, params: &str) -> Answer {
 
 /// An I/O error as Node words it, which is what the window has always shown:
 /// "ENOENT: no such file or directory, open '/x'"
-fn failed<'a>(doing: &'a str, p: &'a Path) -> impl FnOnce(io::Error) -> String + 'a {
+pub fn failed<'a>(doing: &'a str, p: &'a Path) -> impl FnOnce(io::Error) -> String + 'a {
     move |e| {
         let what = match e.kind() {
             ErrorKind::NotFound => "ENOENT: no such file or directory",
@@ -79,11 +81,21 @@ fn entries(dir: &Path) -> io::Result<Vec<fs::DirEntry>> {
 }
 
 /// Names in the order a person expects: a, B, c, é next to e
-fn by_name(a: &str, b: &str) -> Ordering {
+pub fn by_name(a: &str, b: &str) -> Ordering {
     static ORDER: OnceLock<CollatorBorrowed<'static>> = OnceLock::new();
-    ORDER
-        .get_or_init(|| Collator::try_new(icu_locale_core::locale!("en").into(), CollatorOptions::default()).expect("the order is compiled in"))
-        .compare(a, b)
+    ORDER.get_or_init(|| order(false)).compare(a, b)
+}
+
+/// And 9 before 10
+pub fn by_number(a: &str, b: &str) -> Ordering {
+    static ORDER: OnceLock<CollatorBorrowed<'static>> = OnceLock::new();
+    ORDER.get_or_init(|| order(true)).compare(a, b)
+}
+
+fn order(numbers: bool) -> CollatorBorrowed<'static> {
+    let mut wanted = CollatorPreferences::from(icu_locale_core::locale!("en"));
+    wanted.numeric_ordering = numbers.then_some(CollationNumericOrdering::True);
+    Collator::try_new(wanted, CollatorOptions::default()).expect("the order is compiled in")
 }
 
 // ---- browse -----------------------------------------------------------------
@@ -399,31 +411,34 @@ struct Copied {
 }
 
 /// Everything under `from`, never replacing a file that's already there (your
-/// work wins), and without build output
-fn copy_dir(p: FromTo) -> Result<Copied, String> {
-    fn walk(from: &Path, to: &Path, done: &mut Copied) -> Result<(), String> {
-        fs::create_dir_all(to).map_err(failed("mkdir", to))?;
-        for e in entries(from).map_err(failed("scandir", from))? {
-            let name = e.file_name();
-            if ["build", "target", ".git", "node_modules"].iter().any(|skip| name == *skip) {
-                continue;
-            }
-            let (a, b): (PathBuf, PathBuf) = (e.path(), to.join(&name));
-            let kind = e.file_type().map_err(failed("lstat", &a))?;
-            if kind.is_dir() {
-                walk(&a, &b, done)?;
-            } else if kind.is_file() {
-                if b.exists() {
-                    done.kept += 1;
-                } else {
-                    fs::copy(&a, &b).map_err(failed("copyfile", &a))?; // permissions too
-                    done.copied += 1;
-                }
+/// work wins), and without build output: (how many copied, how many kept)
+pub fn copy_missing(from: &Path, to: &Path) -> Result<(u32, u32), String> {
+    let (mut copied, mut kept) = (0, 0);
+    fs::create_dir_all(to).map_err(failed("mkdir", to))?;
+    for e in entries(from).map_err(failed("scandir", from))? {
+        let name = e.file_name();
+        if ["build", "target", ".git", "node_modules"].iter().any(|skip| name == *skip) {
+            continue;
+        }
+        let (a, b): (PathBuf, PathBuf) = (e.path(), to.join(&name));
+        let kind = e.file_type().map_err(failed("lstat", &a))?;
+        if kind.is_dir() {
+            let (c, k) = copy_missing(&a, &b)?;
+            copied += c;
+            kept += k;
+        } else if kind.is_file() {
+            if b.exists() {
+                kept += 1;
+            } else {
+                fs::copy(&a, &b).map_err(failed("copyfile", &a))?; // permissions too
+                copied += 1;
             }
         }
-        Ok(())
     }
+    Ok((copied, kept))
+}
 
+fn copy_dir(p: FromTo) -> Result<Copied, String> {
     let (from, to) = (abs(&p.from)?, abs(&p.to)?);
     if !from.exists() {
         return Err(format!("{} doesn't exist", text(&from)));
@@ -431,8 +446,8 @@ fn copy_dir(p: FromTo) -> Result<Copied, String> {
     if to.starts_with(&from) {
         return Err("Copy it somewhere outside the vault".into());
     }
-    let mut done = Copied { to: text(&to), copied: 0, kept: 0, gitignore: false };
-    walk(&from, &to, &mut done)?;
+    let (copied, kept) = copy_missing(&from, &to)?;
+    let mut done = Copied { to: text(&to), copied, kept, gitignore: false };
     // CMake's build/ and clangd's index don't belong in git
     let ignore = to.join(".gitignore");
     if !ignore.exists() {

@@ -11,6 +11,8 @@
 //! take them apart and build them again.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,7 +22,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
-use crate::{debugger, files, node, run::Runs, state::State, terminal, update};
+use crate::{about, config, debugger, files, git, guides, lsp, node, run::Runs, state::State, terminal, update};
 
 /// A method's answer: JSON, or a sentence to show
 pub type Answer = Result<Box<RawValue>, String>;
@@ -47,6 +49,11 @@ pub struct App {
     pub terminals: Arc<terminal::Terminals>,
     pub debugger: Arc<debugger::Debugger>,
     pub update: Arc<update::Update>,
+    pub config: Arc<config::Config>,
+    pub guides: Arc<guides::Guides>,
+    pub lsp: Arc<lsp::Servers>,
+    /// The app's folder
+    pub root: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -63,6 +70,15 @@ struct Request<'a> {
 pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
     let Ok(req) = serde_json::from_str::<Request>(text) else { return };
     let params = req.p.map_or("{}", RawValue::get);
+    // Answer when it's ready
+    let later = |work: Pin<Box<dyn Future<Output = Answer> + Send>>| {
+        let (id, window) = (req.id.get().to_string(), window.clone());
+        tokio::spawn(async move { window.reply(&id, work.await) });
+    };
+    let on_a_thread = |work: Box<dyn FnOnce() -> Answer + Send>| {
+        let (id, window) = (req.id.get().to_string(), window.clone());
+        tokio::task::spawn_blocking(move || window.reply(&id, work()));
+    };
 
     match req.m.as_str() {
         // Only touches memory: answered on the spot
@@ -80,17 +96,49 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
             app.debugger.call(m, &well_formed(params), move |result| window.reply(&id, result));
         }
         m if m.starts_with("update.") => {
-            let (method, id, window, update) = (m.to_string(), req.id.get().to_string(), window.clone(), app.update.clone());
-            tokio::spawn(async move { window.reply(&id, update.call(&method).await) });
+            let (method, update) = (m.to_string(), app.update.clone());
+            later(Box::pin(async move { update.call(&method).await }));
         }
         // Touches the disk, which can be slow: on a thread of its own, so a
         // big search doesn't hold up typing in a terminal
         m if files::METHODS.contains(&m) => {
             let (method, params) = (m.to_string(), well_formed(params));
-            let (id, window) = (req.id.get().to_string(), window.clone());
-            tokio::task::spawn_blocking(move || {
-                window.reply(&id, files::call(&method, &params));
-            });
+            on_a_thread(Box::new(move || files::call(&method, &params)));
+        }
+        m if m.starts_with("guides.") => {
+            let (method, params, guides) = (m.to_string(), well_formed(params), app.guides.clone());
+            on_a_thread(Box::new(move || guides.call(&method, &params)));
+        }
+        "vaults.updateCourse" => {
+            let app = app.clone();
+            later(Box::pin(async move {
+                let config = app.config.clone();
+                let got = tokio::task::spawn_blocking(move || config.update_course()).await.map_err(|e| e.to_string())??;
+                app.node.ask("config.reload", "{}").await?;
+                answer(got)
+            }));
+        }
+        "config.get" => window.reply(req.id.get(), answer(app.config.get())),
+        "config.save" => {
+            let (params, app) = (well_formed(params), app.clone());
+            later(Box::pin(async move {
+                let next = serde_json::from_str(&params).map_err(|e| format!("config.save: {e}"))?;
+                let saved = app.config.save(&next)?;
+                // the Node half has a copy
+                app.node.ask("config.reload", "{}").await?;
+                answer(saved)
+            }));
+        }
+        m if m.starts_with("git.") => {
+            let (method, params) = (m.to_string(), well_formed(params));
+            later(Box::pin(async move { git::call(&method, &params).await }));
+        }
+        // on the spot: what you type has to arrive in order
+        m if m.starts_with("lsp.") => window.reply(req.id.get(), app.lsp.call(m, &well_formed(params))),
+        "app.info" => window.reply(req.id.get(), about::info(&app.root)),
+        "music.windows" => {
+            let params = params.to_string();
+            later(Box::pin(async move { about::music_in_windows(&params).await }));
         }
         // Not moved yet
         m => app.node.send(window.clone(), req.id.get(), m, params),

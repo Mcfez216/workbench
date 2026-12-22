@@ -16,15 +16,26 @@ pub fn data_dir() -> PathBuf {
     base.unwrap_or_else(|| home().join(".local").join("share")).join("cpp-path-workbench")
 }
 
-/// A path from the window: ~ is your home folder, and it must be absolute
-pub fn abs(p: &str) -> Result<PathBuf, String> {
-    let full = if p == "~" {
+/// Where Settings are kept
+pub fn config_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
+    base.unwrap_or_else(|| home().join(".config")).join("cpp-path-workbench")
+}
+
+/// ~ is your home folder
+pub fn expand(p: &str) -> PathBuf {
+    if p == "~" {
         home()
     } else if let Some(rest) = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
         home().join(rest)
     } else {
         PathBuf::from(p)
-    };
+    }
+}
+
+/// A path from the window: ~ is your home folder, and it must be absolute
+pub fn abs(p: &str) -> Result<PathBuf, String> {
+    let full = expand(p);
     // has_root, not is_absolute: on Windows Node also takes \folder
     if !full.has_root() {
         return Err(format!("Not an absolute path: {p}"));
@@ -81,26 +92,6 @@ pub fn forward_slashes(v: &mut Value) {
         Value::Array(a) => a.iter_mut().for_each(forward_slashes),
         Value::Object(o) => o.values_mut().for_each(forward_slashes),
         _ => {}
-    }
-}
-
-/// Windows: the installer's grep lives in the tools folder, so put that on
-/// PATH. (The Node half sorts out the whole toolchain for itself.)
-pub fn setup_windows_path() {
-    #[cfg(windows)]
-    {
-        let var = |k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-        let local = || var("LOCALAPPDATA").unwrap_or_else(|| home().join("AppData").join("Local"));
-        let tools = var("CPW_TOOLS").unwrap_or_else(|| local().join("CppPathWorkbenchNative").join("tools"));
-        let bin = tools.join("w64devkit").join("bin");
-        let old = std::env::var_os("PATH").unwrap_or_default();
-        // last, not first: only for what isn't there otherwise
-        if bin.is_dir()
-            && let Ok(new) = std::env::join_paths(std::env::split_paths(&old).chain([bin]))
-        {
-            // SAFETY: called at the start of main, before any other thread reads the environment
-            unsafe { std::env::set_var("PATH", new) };
-        }
     }
 }
 
