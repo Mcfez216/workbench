@@ -100,7 +100,7 @@ async function run({ root, target, args = '' }) {
   if (p.failed) return p.failed;
   if (p.needTarget) return { ok: false, ...p };
   const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-  const term = b().runProgram({ cwd: root, command: `${q(p.program.path)} ${args}`.trim(), title: `run: ${p.program.name}`, flags: ['-fsanitize=address'] });
+  const term = await b().runProgram({ cwd: root, command: `${q(p.program.path)} ${args}`.trim(), title: `run: ${p.program.name}`, flags: ['-fsanitize=address'] });
   return { ok: true, ...p.build, target: p.program.name, terminal: term };
 }
 

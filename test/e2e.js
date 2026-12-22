@@ -845,7 +845,8 @@ async function main() {
       await page.waitForSelector('.tab-page.active .sec-table', { timeout: 60000 });
       assert.match(await page.locator('.tab-page.active .sec-table').innerText(), /Stack canary/);
       await page.locator('.tab-page.active .btn', { hasText: 'Inspect: Everything off' }).click();
-      await page.locator('.tab-page.active .choice', { hasText: 'Symbols' }).click();
+      // faster than the answers come back: the last one clicked is the one shown
+      await page.locator('.tab-page.active .choices').evaluate((el) => { for (const v of ['strings', 'disasm', 'symbols', 'overview', 'symbols']) el.querySelector(`[data-v="${v}"]`).click(); });
       await page.locator('.tab-page.active .inspect-body a', { hasText: /^main$/ }).first().click();
       await page.waitForSelector('.tab-page.active pre.disasm');
       await shot('20-inspect');

@@ -434,7 +434,6 @@ server/              the backend (Node), bound to 127.0.0.1
   security.js        checksec, the three-way hardening build, fuzzing, the binary inspector, man
   memviz.js          the memory view: steps a program under gdb (its MI interface) and records it
   parse.js           compiler, linker, CMake, Catch2, sanitizer and Watcom output → Problems
-  problems.js        ...and which parser reads it: that one, or the Rust one
   run.js             running programs: output as it comes, time limits, stopping them
   cp.js              the judge
   files.js pty.js    files; shells through a small Python pty helper (no native modules)
@@ -487,12 +486,15 @@ everything. `MHDE_BACKEND=rust npm start` picks it without rebuilding. You need
 
 | Moved | Still Node |
 |---|---|
-| the server itself, `files.*`, `state.*`, running programs (builds, tests, the judge) with their time limits, reading their output into Problems | settings, deciding what to build and how, terminals, debugger, exercises, git, guides, clangd, mail, IRC, everything else |
+| the server itself, `files.*`, `state.*`, running programs (builds, tests, the judge) with their time limits, reading their output into Problems, terminals (`pty.*`) | settings, deciding what to build and how, debugger, exercises, git, guides, clangd, mail, IRC, everything else |
 
 The Node half can ask for things too, across the same pipe: it still works out
 the command for a build, then Rust runs it, shows its output and finds the
-problems in it (`server/run.js` and `backend/src/run.rs`; `server/problems.js`
-and `backend/src/parse.rs`). You can also use that parser on its own, on output
+problems in it (`server/run.js` and `backend/src/run.rs`; `server/parse.js` and
+`backend/src/parse.rs`). Terminals are the same: `server/pty.js` picks the shell
+and its environment, `backend/src/terminal.rs` runs it, without the Python
+helper the Node backend needs. A program that prints faster than the window can
+draw is held up, as a real terminal would, so Ctrl+C stops `yes` at once. You can also use that parser on its own, on output
 you saved: `mhde-backend --parse ~/proj < build.log`.
 
 To move a group: write it in `backend/src/`, send its methods there in

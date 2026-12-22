@@ -22,7 +22,7 @@ use tokio::time::sleep;
 
 use crate::parse::{Parser, Problem};
 use crate::paths;
-use crate::rpc::{Answer, Windows, answer};
+use crate::rpc::{self, Answer, Windows, answer};
 
 const MB: usize = 1024 * 1024;
 /// More output than this is neither shown nor kept
@@ -98,9 +98,8 @@ impl Runs {
     /// `build.cancel`: whether there was anything to stop
     pub fn cancel(&self, params: &str) -> Answer {
         let v: Value = serde_json::from_str(params).map_err(|e| format!("build.cancel: {e}"))?;
-        let id = v["runId"].as_u64().or_else(|| v["runId"].as_str()?.parse().ok());
         let going = self.going.lock().unwrap();
-        answer(id.and_then(|id| going.get(&id)).is_some_and(|stop| stop.send(Stop::Term).is_ok()))
+        answer(rpc::id(&v["runId"]).and_then(|id| going.get(&id)).is_some_and(|stop| stop.send(Stop::Term).is_ok()))
     }
 
     /// The app is closing: nothing it started stays behind
@@ -201,22 +200,35 @@ struct Pipe<R> {
     /// On the heap: an async function's variables are part of its future, and
     /// futures get moved around on the stack
     buf: Box<[u8]>,
-    /// The start of a character whose other bytes haven't come yet
-    cut: Vec<u8>,
+    text: Utf8,
 }
 
 impl<R: AsyncRead + Unpin> Pipe<R> {
     fn new(from: R) -> Self {
-        Pipe { from, open: true, buf: vec![0; 64 * 1024].into(), cut: Vec::new() }
+        Pipe { from, open: true, buf: vec![0; 64 * 1024].into(), text: Utf8::default() }
     }
 
     /// The next piece. (Safe in `select!`: nothing is lost if another branch
     /// finishes first, because the read is the only thing that waits.)
     async fn read(&mut self) -> String {
         let n = self.from.read(&mut self.buf).await.unwrap_or(0);
-        self.cut.extend_from_slice(&self.buf[..n]);
         self.open = n > 0;
-        let whole = if self.open { self.cut.len() - unfinished(&self.cut) } else { self.cut.len() };
+        self.text.text(&self.buf[..n])
+    }
+}
+
+/// Bytes into text, a piece at a time
+#[derive(Default)]
+pub struct Utf8 {
+    /// The start of a character whose other bytes haven't come yet
+    cut: Vec<u8>,
+}
+
+impl Utf8 {
+    /// No bytes: that was the end, so give up on the rest of the character
+    pub fn text(&mut self, bytes: &[u8]) -> String {
+        self.cut.extend_from_slice(bytes);
+        let whole = if bytes.is_empty() { self.cut.len() } else { self.cut.len() - unfinished(&self.cut) };
         let rest = self.cut.split_off(whole);
         let text = String::from_utf8_lossy(&self.cut).into_owned();
         self.cut = rest;

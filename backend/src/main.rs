@@ -8,7 +8,8 @@
 //! which half answered.
 //!
 //! Reading order: `rpc` (messages in and out), `state` (the smallest group of
-//! methods), `files`, `http`, `node`, `parse`, `run`.
+//! methods), `files`, `http`, `node`, `parse`, `run`,
+//! `terminal`.
 
 mod files;
 mod http;
@@ -18,6 +19,7 @@ mod paths;
 mod rpc;
 mod run;
 mod state;
+mod terminal;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -95,9 +97,10 @@ async fn run() -> Result<(), String> {
 
     let windows = Arc::new(rpc::Windows::default());
     let runs = Arc::new(run::Runs::default());
-    let mut node = node::Node::start(&o.node, &o.root, windows.clone(), runs.clone()).await?;
+    let terminals = terminal::Terminals::new(windows.clone());
+    let mut node = node::Node::start(&o.node, &o.root, windows.clone(), runs.clone(), terminals.clone()).await?;
     let state = Arc::new(state::State::open(paths::data_dir().join("state.json")));
-    let app = Arc::new(rpc::App { windows, node: node.sender(), state: state.clone(), runs: runs.clone() });
+    let app = Arc::new(rpc::App { windows, node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone() });
 
     let server = http::router(app.clone(), o.root.join("web"), origin.clone(), token.clone());
     tokio::spawn(async move { axum::serve(listener, server).await });
@@ -118,6 +121,7 @@ async fn run() -> Result<(), String> {
         why = app.windows.all_closed() => println!("{why}"),
     }
     state.save_now();
+    terminals.stop_all();
     runs.stop_all().await;
     node.stop().await;
     Ok(())

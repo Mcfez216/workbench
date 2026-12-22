@@ -96,6 +96,14 @@ async function test(name, fn) {
     const opener = `const p = require('child_process').spawn('python3', [${JSON.stringify(path.join(__dirname, '..', 'server', 'pty_helper.py'))}, '/', '/bin/sh', '-c', 'sleep 5'], { stdio: ['pipe', 'ignore', 'ignore'] }); p.stdin.end(); p.on('close', () => process.exit(0));`;
     const ends = await Promise.all(Array.from({ length: 12 }, () => new Promise((r) => spawn(process.execPath, ['-e', opener], { detached: true, stdio: 'ignore' }).on('close', (code, signal) => r(signal || code)))));
     assert.deepStrictEqual(ends, ends.map(() => 0));
+    // and through whichever backend this is
+    const ids = await Promise.all(Array.from({ length: 20 }, async () => {
+      const t = await call('pty.open', { cwd: PROJ, argv: ['/bin/sh', '-c', 'sleep 5'] });
+      assert.strictEqual(await call('pty.close', { id: t.id }), true);
+      return t.id;
+    }));
+    await sleep(300);
+    assert.ok(!(await call('pty.list')).some((x) => ids.includes(x.id)), 'still here, and they are gone');
   });
 
   if (process.platform !== 'win32') await test('time limits: a program that starts another one is stopped with it, and the app goes on', async () => {
@@ -1230,8 +1238,8 @@ async function test(name, fn) {
     const term = execFileSync(process.execPath, ['-e', `
       const pty = require('./server/pty'); let out = '';
       pty.init({ register() {}, onExit: [], broadcast(k, d) { if (k === 'pty.data') out += d.data; if (k === 'pty.exit') { console.log(JSON.stringify({ out, code: d.code, b: pty.backend() })); process.exit(0); } } });
-      const t = pty.open({ cwd: ${JSON.stringify(world)}, cols: 77, argv: ['bash', '-c', 'read -r x; echo "got $x"; tput cols; exit 3'] });
-      setTimeout(() => pty.write({ id: t.id, data: 'hello\\r' }), 200);
+      pty.open({ cwd: ${JSON.stringify(world)}, cols: 77, argv: ['bash', '-c', 'read -r x; echo "got $x"; tput cols; exit 3'] })
+        .then((t) => setTimeout(() => pty.write({ id: t.id, data: 'hello\\r' }), 200));
       setTimeout(() => { console.log(JSON.stringify({ out, timeout: true })); process.exit(1); }, 8000);
     `], { cwd: path.join(__dirname, '..'), env: { ...process.env, CPW_PTY: 'node-pty' }, encoding: 'utf8' });
     const t = JSON.parse(term);

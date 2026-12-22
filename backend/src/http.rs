@@ -16,7 +16,6 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
-use tokio::sync::mpsc::unbounded_channel;
 
 use crate::rpc::{self, App, Window};
 
@@ -129,13 +128,13 @@ async fn socket(State(site): State<Arc<Site>>, headers: HeaderMap, ws: WebSocket
 
 /// One window, for as long as it's open
 async fn talk(app: Arc<App>, mut socket: WebSocket) {
-    let (tx, mut outbox) = unbounded_channel();
-    let window = Window(tx);
+    let (window, mut outbox) = Window::new();
     let key = app.windows.add(window.clone());
     loop {
         tokio::select! {
             Some(text) = outbox.recv() => {
                 if socket.send(Message::Text(Utf8Bytes::from(&*text))).await.is_err() { break }
+                window.sent(text.len());
             }
             got = socket.recv() => match got {
                 Some(Ok(Message::Text(text))) => rpc::receive(&app, &window, &text),

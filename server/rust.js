@@ -138,7 +138,7 @@ async function run({ file, dir, target, args = '', release }) {
   if (ctx.kind === 'file') {
     const r = await buildFile({ file, release });
     if (r.code !== 0) return { ok: false, ...r };
-    const term = b().runProgram({ cwd: path.dirname(file), command: `./${q(path.basename(r.exe))} ${args}`.trim(), title: `run: ${path.basename(file)}`, env: { RUST_BACKTRACE: '0' } });
+    const term = await b().runProgram({ cwd: path.dirname(file), command: `./${q(path.basename(r.exe))} ${args}`.trim(), title: `run: ${path.basename(file)}`, env: { RUST_BACKTRACE: '0' } });
     return { ok: true, ...r, terminal: term, target: path.basename(file, '.rs') };
   }
   const pick = await binFor(ctx.root, file);
@@ -150,7 +150,7 @@ async function run({ file, dir, target, args = '', release }) {
   const r = await cargo(ctx.root, ['build', ...(release ? ['--release'] : []), '--bin', name]);
   if (r.code !== 0) return { ok: false, root: ctx.root, ...r, output: undefined };
   const exe = platform.exe(path.join(pick.targetDir, release ? 'release' : 'debug', name));
-  const term = b().runProgram({ cwd: ctx.root, command: `${q(exe)} ${args}`.trim(), title: `run: ${name}`, env: { RUST_BACKTRACE: '0' } });
+  const term = await b().runProgram({ cwd: ctx.root, command: `${q(exe)} ${args}`.trim(), title: `run: ${name}`, env: { RUST_BACKTRACE: '0' } });
   return { ok: true, root: ctx.root, ...r, output: undefined, target: name, terminal: term };
 }
 
@@ -176,7 +176,7 @@ async function debug({ file, line, target, args = '', prepare = false }) {
   // a Rust program's own main is <crate>::main; "break main" would stop in the runtime first
   const stop = file && line && RS.test(file) ? `break ${path.basename(file)}:${line}` : `break ${name.replace(/-/g, '_')}::main`;
   const argv = [gdb, '-q', '-ex', 'set pagination off', '-ex', stop, '-ex', 'run', '--args', exe, ...String(args).split(/\s+/).filter(Boolean)];
-  const term = pty.open({ cwd, title: `rust-gdb: ${name}`, argv });
+  const term = await pty.open({ cwd, title: `rust-gdb: ${name}`, argv });
   return { ok: true, target: name, terminal: term, breakpoint: stop.slice(6), code: 0, problems: [] };
 }
 
@@ -347,7 +347,7 @@ async function sandboxRun({ source, std, tool }) {
   const exe = path.join(path.dirname(file), platform.exe('scratch-rs'));
   const res = await b().execStream({ cmd: 'rustc', args: ['--edition', ed, '--color=never', '-g', '-o', exe, file], cwd: path.dirname(file), title: `sandbox: rustc --edition ${ed}`, source: 'rustc' });
   if (res.code !== 0) return { ok: false, ...res, file, lang: 'rust', output: undefined };
-  const term = b().runProgram({ cwd: path.dirname(file), command: `./${path.basename(exe)}`, title: 'sandbox: scratch.rs', env: { RUST_BACKTRACE: '0' } });
+  const term = await b().runProgram({ cwd: path.dirname(file), command: `./${path.basename(exe)}`, title: 'sandbox: scratch.rs', env: { RUST_BACKTRACE: '0' } });
   return { ok: true, ...res, file, lang: 'rust', output: undefined, terminal: term };
 }
 // The assembly, like the C++ sandbox's: Intel syntax, names demangled

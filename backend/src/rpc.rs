@@ -11,15 +11,16 @@
 //! take them apart and build them again.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
-use tokio::sync::{mpsc::UnboundedSender, watch};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
 
-use crate::{files, node, run::Runs, state::State};
+use crate::{files, node, run::Runs, state::State, terminal};
 
 /// A method's answer: JSON, or a sentence to show
 pub type Answer = Result<Box<RawValue>, String>;
@@ -43,6 +44,7 @@ pub struct App {
     pub node: node::Sender,
     pub state: Arc<State>,
     pub runs: Arc<Runs>,
+    pub terminals: Arc<terminal::Terminals>,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +69,9 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
             window.reply(req.id.get(), result);
         }
         "build.cancel" => window.reply(req.id.get(), app.runs.cancel(params)),
+        m if terminal::METHODS.contains(&m) => {
+            app.terminals.call(m, &well_formed(params), |result| window.reply(req.id.get(), result));
+        }
         // Touches the disk, which can be slow: on a thread of its own, so a
         // big search doesn't hold up typing in a terminal
         m if files::METHODS.contains(&m) => {
@@ -79,6 +84,11 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
         // Not moved yet
         m => app.node.send(window.clone(), req.id.get(), m, params),
     }
+}
+
+/// A run's or a terminal's number, which the window may send as text
+pub fn id(v: &serde_json::Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_str()?.parse().ok())
 }
 
 /// JavaScript text can hold half of a two-part character (an emoji cut in the
@@ -114,9 +124,18 @@ fn well_formed(json: &str) -> String {
 
 /// One open window: a queue of messages that its WebSocket sends
 #[derive(Clone)]
-pub struct Window(pub UnboundedSender<Arc<str>>);
+pub struct Window {
+    queue: UnboundedSender<Arc<str>>,
+    /// Bytes in the queue
+    waiting: Arc<AtomicUsize>,
+}
 
 impl Window {
+    /// And the other end of the queue
+    pub fn new() -> (Self, UnboundedReceiver<Arc<str>>) {
+        let (queue, outbox) = unbounded_channel();
+        (Window { queue, waiting: Arc::default() }, outbox)
+    }
     pub fn reply(&self, id: &str, result: Answer) {
         let text = match result {
             Ok(r) => format!(r#"{{"id":{id},"r":{}}}"#, r.get()),
@@ -126,7 +145,12 @@ impl Window {
     }
     pub fn send(&self, text: Arc<str>) {
         // An error means the window has closed: nobody is waiting any more
-        let _ = self.0.send(text);
+        self.waiting.fetch_add(text.len(), Ordering::Relaxed);
+        let _ = self.queue.send(text);
+    }
+    /// That much has gone out
+    pub fn sent(&self, bytes: usize) {
+        self.waiting.fetch_sub(bytes, Ordering::Relaxed);
     }
 }
 
@@ -162,6 +186,15 @@ impl Windows {
         if let Ok(d) = answer(data) {
             self.broadcast(format!(r#"{{"ev":"{name}","d":{}}}"#, d.get()).into());
         }
+    }
+    /// The same, with nothing in it changed: what a program printed is not ours
+    /// to tidy up
+    pub fn event_as_is(&self, name: &str, data: serde_json::Value) {
+        self.broadcast(format!(r#"{{"ev":"{name}","d":{data}}}"#).into());
+    }
+    /// How many bytes the slowest window still has to get
+    pub fn behind(&self) -> usize {
+        self.open.lock().unwrap().values().map(|w| w.waiting.load(Ordering::Relaxed)).max().unwrap_or(0)
     }
     pub fn broadcast(&self, text: Arc<str>) {
         for w in self.open.lock().unwrap().values() {

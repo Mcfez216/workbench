@@ -11,7 +11,7 @@
 
 const { spawn } = require('child_process');
 const os = require('os');
-const { openParser } = require('./problems');
+const { OutputParser } = require('./parse');
 
 const WIN = process.platform === 'win32';
 const MB = 1024 * 1024;
@@ -61,7 +61,7 @@ async function stream({ cmd, args, cwd, title, env, source, input, quiet, onLine
   if (ask) return ask('run.stream', { cmd, args, cwd, title, env, source, input, quiet: !!quiet, lines: !!onLine, timeoutMs, hint }, (lines) => lines.forEach(onLine));
 
   const runId = String(nextRun++);
-  const parser = openParser(cwd, { source });
+  const parser = new OutputParser(cwd, { source });
   let partial = '', output = '', full = false;
   if (!quiet) api.broadcast('build.start', { runId, title, command: [cmd, ...args].join(' '), cwd });
   const show = (text) => { output += text; if (!quiet) api.broadcast('build.output', { runId, text }); };
@@ -78,7 +78,7 @@ async function stream({ cmd, args, cwd, title, env, source, input, quiet, onLine
   if (r.error) show(`\n${cmd}: ${r.error.code === 'ENOENT' ? `not installed (${hint})` : r.error.message}\n`);
   if (partial) { parser.line(partial); if (onLine) onLine(partial); }
   const code = r.error ? 127 : r.signal ? 128 + (os.constants.signals[r.signal] || 0) : r.code;
-  const result = { runId, code, problems: await parser.end(), title };
+  const result = { runId, code, problems: parser.problems, title };
   if (!quiet) api.broadcast('build.done', result);
   return { ...result, output };
 }

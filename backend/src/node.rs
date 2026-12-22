@@ -17,9 +17,9 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-use crate::parse::Parser;
 use crate::rpc::{Answer, Window, Windows};
 use crate::run::{self, Runs};
+use crate::terminal::{self, Terminals};
 
 const GONE: &str = "The Node half of the backend has stopped. Your files are safe to save; then restart the app";
 
@@ -95,7 +95,7 @@ struct FromNode<'a> {
 }
 
 impl Node {
-    pub async fn start(program: &str, root: &Path, windows: Arc<Windows>, runs: Arc<Runs>) -> Result<Node, String> {
+    pub async fn start(program: &str, root: &Path, windows: Arc<Windows>, runs: Arc<Runs>, terminals: Arc<Terminals>) -> Result<Node, String> {
         let mut cmd = Command::new(program);
         cmd.arg(root.join("server").join("bridge.js")).stdin(Stdio::piped()).stdout(Stdio::piped());
         #[cfg(windows)]
@@ -123,7 +123,7 @@ impl Node {
         });
 
         let sender = Sender(Arc::new(Mutex::new(Waiting { next: 1, from: HashMap::new(), pipe: Some(pipe) })));
-        tokio::spawn(read_answers(lines, sender.clone(), windows, runs));
+        tokio::spawn(read_answers(lines, sender.clone(), windows, runs, terminals));
         Ok(Node { child, sender })
     }
 
@@ -145,28 +145,22 @@ struct Asked {
     node: Sender,
     windows: Arc<Windows>,
     runs: Arc<Runs>,
-    /// The builds and programs running now, by the number Node gave each
-    parsers: HashMap<u64, Parser>,
-}
-
-#[derive(Deserialize)]
-struct Feed {
-    id: u64,
-    cwd: String,
-    source: Option<String>,
-    lines: Vec<String>,
-    /// Send back the problems so far
-    want: bool,
-    /// There are no more lines
-    end: bool,
+    terminals: Arc<Terminals>,
 }
 
 impl Asked {
     /// Answer now if it's quick; a program that runs gets a task of its own
-    fn call(&mut self, ask: u64, method: &str, params: &str) {
+    fn call(&self, ask: u64, method: &str, params: &str) {
         let node = self.node.clone();
         match method {
-            "parse.feed" => node.answer_node(ask, args(method, params).and_then(|f| self.feed(&f))),
+            "pty.open" => match args::<terminal::Open>(method, params) {
+                Ok(p) => {
+                    let terminals = self.terminals.clone();
+                    tokio::task::spawn_blocking(move || node.answer_node(ask, native(&terminals.open(p))));
+                }
+                Err(e) => node.answer_node(ask, Err(e)),
+            },
+            "pty.close" => self.terminals.call(method, params, |r| node.answer_node(ask, r)),
             "run.stream" => match args::<run::Stream>(method, params) {
                 Ok(p) => {
                     let (runs, windows) = (self.runs.clone(), self.windows.clone());
@@ -188,18 +182,6 @@ impl Asked {
             _ => node.answer_node(ask, Err(format!("Unknown method {method}"))),
         }
     }
-
-    fn feed(&mut self, f: &Feed) -> Answer {
-        let parser = self.parsers.entry(f.id).or_insert_with(|| Parser::new(&f.cwd, f.source.clone()));
-        for line in &f.lines {
-            parser.line(line);
-        }
-        let problems = native(&f.want.then(|| parser.problems()));
-        if f.end {
-            self.parsers.remove(&f.id);
-        }
-        problems
-    }
 }
 
 fn args<T: DeserializeOwned>(method: &str, params: &str) -> Result<T, String> {
@@ -212,8 +194,8 @@ fn native<T: Serialize>(value: &T) -> Answer {
     to_raw_value(value).map_err(|e| e.to_string())
 }
 
-async fn read_answers(mut lines: Lines<BufReader<ChildStdout>>, sender: Sender, windows: Arc<Windows>, runs: Arc<Runs>) {
-    let mut asked = Asked { node: sender.clone(), windows: windows.clone(), runs, parsers: HashMap::new() };
+async fn read_answers(mut lines: Lines<BufReader<ChildStdout>>, sender: Sender, windows: Arc<Windows>, runs: Arc<Runs>, terminals: Arc<Terminals>) {
+    let asked = Asked { node: sender.clone(), windows: windows.clone(), runs, terminals };
     while let Ok(Some(line)) = lines.next_line().await {
         let Ok(msg) = serde_json::from_str::<FromNode>(&line) else {
             eprintln!("from Node, not a message: {line}");

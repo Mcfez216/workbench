@@ -110,7 +110,6 @@ function parsers() {
 // Rust. Everything a window is told about them has to be the same too.
 async function programs() {
   const run = require('../server/run');
-  const problems = require('../server/problems');
   const sh = (script, more) => ({ cmd: 'sh', args: ['-c', script], cwd: HOME, title: 'a program', hint: 'how to get it', ...more });
   const streams = [
     sh('echo "a.c:3:5: error: no"; echo "b.c:1:1: warning: hm" >&2; exit 2'), sh('printf "no newline: é→😀"'), sh('cat; exit 0', { input: 'typed\n', quiet: true }),
@@ -172,7 +171,6 @@ async function programs() {
   await new Promise((r) => setTimeout(r, 200));
   const fromRust = [answers, told(events)];
   run.useRust(null);
-  problems.useRust(null);
   ws.terminate();
   child.stdin.end();
   await new Promise((r) => child.on('close', r));
@@ -185,6 +183,35 @@ async function programs() {
   return bad;
 }
 
+// Terminals: what they print, how they end, and what's listed afterwards
+async function terminals(c, cwd) {
+  const got = [];
+  const one = async (argv, typed, more = {}) => {
+    let out = '', ended;
+    const end = new Promise((r) => { ended = r; });
+    const early = [];
+    let id = null;
+    const see = ({ ev, d }) => { if (d.id !== id) return; if (ev === 'pty.data') { out += d.data; while (typed.length && out.includes(typed[0][0])) c.call('pty.write', { id, data: typed.shift()[1] }); } if (ev === 'pty.exit') ended(d.code); };
+    c.ws.on('message', (raw) => { const m = JSON.parse(raw); if (!m.ev || !m.ev.startsWith('pty.')) return; if (id === null) early.push(m); else see(m); });
+    const t = await c.call('pty.open', { cwd, argv, ...more });
+    id = t.id;
+    early.forEach(see);
+    const code = await end;
+    const listed = (await c.call('pty.list')).find((x) => x.id === id);
+    // (one counts how much to keep in characters, the other in bytes)
+    listed.replay = listed.replay.slice(-100000);
+    got.push([argv, { ...plain(t, cwd), id: 0 }, plain(out, cwd), code, plain(listed, cwd), await c.call('pty.write', { id, data: 'x' }), await c.call('pty.close', { id }), await c.call('pty.close', { id })]);
+  };
+  await one(['sh', '-c', 'echo "é→😀 $TERM $COLORTERM [$ELECTRON_RUN_AS_NODE] $MINE"; pwd; test -t 0 && test -t 1 && test -t 2 && echo tty; exit 5'], [], { env: { MINE: 'mine' }, title: 'a title' });
+  await one(['bash', '--norc', '-c', 'read -p "name? " x; echo "got $x"; read -p "more? " y; echo "$y"'], [['name? ', 'é😀\r'], ['more? ', 'ab\x7fc\r']]);
+  await one(['sh', '-c', 'echo ready; exec sleep 30'], [['ready', '\x03']]);
+  await one(['sh', '-c', 'kill -SEGV $$'], []);
+  await one(['no-such-program'], []);
+  await one(['sh', '-c', 'pwd'], [], { cwd: '/no/such/folder' });
+  await one(['sh', '-c', 'i=0; while [ $i -lt 30000 ]; do echo "line $i é→😀"; i=$((i+1)); done'], []);
+  return got;
+}
+
 (async () => {
   const said = [];
   for (const [name, start] of [['node-side', node.startServer], ['rust-side', rust.startServer]]) {
@@ -195,6 +222,7 @@ async function programs() {
       answers.push([m, plain(p, w), plain(await c.call(m, p).catch((e) => ({ error: e.message })), w)]);
     }
     answers.push(['mode of run.sh', null, fs.statSync(path.join(w, 'code/run.sh')).mode, fs.statSync(path.join(w, 'copy/run.sh')).mode]);
+    for (const t of await terminals(c, w)) answers.push(['terminal', ...t]);
     said.push(answers);
     if (name === 'rust-side') {
       // the socket is shut to a page of another origin and to no cookie at all
