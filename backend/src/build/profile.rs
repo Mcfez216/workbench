@@ -361,18 +361,20 @@ fn brief(name: &str) -> String {
 }
 
 fn count(samples: &Samples, mine: impl Fn(&Path) -> bool) -> Profile {
-    let total = samples.stacks.len();
-    let percent = |n: usize| (n as f64 * 1000.0 / total.max(1) as f64).round() / 10.0;
+    let weight = |i: usize| samples.weights.get(i).copied().unwrap_or(1);
+    let total: u64 = (0..samples.stacks.len()).map(weight).sum();
+    let percent = |n: u64| (n as f64 * 1000.0 / total.max(1) as f64).round() / 10.0;
     let mut names = Names { samples, files: HashMap::new(), known: HashMap::new() };
     type Place = (PathBuf, u32);
-    let mut own: HashMap<Place, usize> = HashMap::new();
-    let mut all: HashMap<Place, usize> = HashMap::new();
-    let mut called: HashMap<Place, HashMap<String, usize>> = HashMap::new();
+    let mut own: HashMap<Place, u64> = HashMap::new();
+    let mut all: HashMap<Place, u64> = HashMap::new();
+    let mut called: HashMap<Place, HashMap<String, u64>> = HashMap::new();
     /// Its own time, all of it, and its own by line
-    type Spent = (usize, usize, HashMap<u32, usize>);
+    type Spent = (u64, u64, HashMap<u32, u64>);
     let mut functions: HashMap<(PathBuf, String), Spent> = HashMap::new();
     let mut elsewhere = 0;
-    for stack in &samples.stacks {
+    for (i, stack) in samples.stacks.iter().enumerate() {
+        let time = weight(i);
         let mut inner: Option<String> = None;
         let (mut lines, mut seen) = (HashSet::new(), HashSet::new());
         for address in stack {
@@ -385,28 +387,28 @@ fn count(samples: &Samples, mine: impl Fn(&Path) -> bool) -> Profile {
                 };
                 let function = (place.0.clone(), call.function.clone());
                 if lines.is_empty() {
-                    *own.entry(place.clone()).or_default() += 1;
+                    *own.entry(place.clone()).or_default() += time;
                     if let Some(name) = inner.take().filter(|n| !n.is_empty()) {
-                        *called.entry(place.clone()).or_default().entry(name).or_default() += 1;
+                        *called.entry(place.clone()).or_default().entry(name).or_default() += time;
                     }
                     let f = functions.entry(function.clone()).or_default();
-                    f.0 += 1;
-                    *f.2.entry(place.1).or_default() += 1;
+                    f.0 += time;
+                    *f.2.entry(place.1).or_default() += time;
                 }
                 // once, though it may call itself
                 lines.insert(place.clone());
                 seen.insert(function);
             }
         }
-        elsewhere += usize::from(lines.is_empty());
+        elsewhere += if lines.is_empty() { time } else { 0 };
         for place in lines {
-            *all.entry(place).or_default() += 1;
+            *all.entry(place).or_default() += time;
         }
         for f in seen {
-            functions.entry(f).or_default().1 += 1;
+            functions.entry(f).or_default().1 += time;
         }
     }
-    let mut files: BTreeMap<PathBuf, (usize, BTreeMap<u32, Line>)> = BTreeMap::new();
+    let mut files: BTreeMap<PathBuf, (u64, BTreeMap<u32, Line>)> = BTreeMap::new();
     for ((file, line), n) in &all {
         let place = (file.clone(), *line);
         let mine = own.get(&place).copied().unwrap_or(0);
@@ -429,7 +431,7 @@ fn count(samples: &Samples, mine: impl Fn(&Path) -> bool) -> Profile {
         .collect();
     functions.sort_by(|a, b| b.own.total_cmp(&a.own).then_with(|| b.all.total_cmp(&a.all)).then_with(|| a.name.cmp(&b.name)));
     functions.truncate(100);
-    Profile { samples: total, cpu_ms: samples.cpu.as_secs_f64() * 1000.0, elsewhere: percent(elsewhere), files, functions }
+    Profile { samples: samples.stacks.len(), cpu_ms: samples.cpu.as_secs_f64() * 1000.0, elsewhere: percent(elsewhere), files, functions }
 }
 
 impl Builder {

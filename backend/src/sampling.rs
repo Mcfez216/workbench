@@ -24,6 +24,8 @@ pub struct Samples {
     pub modules: Vec<Module>,
     /// Each time: the addresses of the calls it was in, the innermost first
     pub stacks: Vec<Vec<u64>>,
+    /// How much each of them counts for; none: all the same
+    pub weights: Vec<u64>,
     /// The processor time it used
     pub cpu: Duration,
 }
@@ -91,7 +93,7 @@ mod here {
             let count = (number(at) as usize).min(NOTE - 1);
             (count > 0).then(|| (1..=count).map(|i| number(at + i)).collect())
         });
-        Samples { modules: modules.collect(), stacks: stacks.collect(), cpu: Duration::from_nanos(number(1)) }
+        Samples { modules: modules.collect(), stacks: stacks.collect(), weights: vec![], cpu: Duration::from_nanos(number(1)) }
     }
 }
 
@@ -119,6 +121,9 @@ mod here {
     /// How many calls deep, and how many times at most
     const DEEP: usize = 128;
     const MOST: usize = 40_000;
+    /// A few hundredths of a millisecond. Stopping a thread costs it some
+    /// thousands: one that only waits would look busy because we looked.
+    const HARDLY: u64 = 100_000;
 
     pub struct Sampler {
         watching: Arc<Mutex<Option<JoinHandle<Samples>>>>,
@@ -188,12 +193,14 @@ mod here {
                 for (thread, cycles) in threads.values_mut() {
                     // one that's waiting for something isn't using the processor
                     let mut now = 0;
-                    if QueryThreadCycleTime(thread.0, &mut now) == 0 || std::mem::replace(cycles, now) == now {
+                    if QueryThreadCycleTime(thread.0, &mut now) == 0 || now.saturating_sub(*cycles) < HARDLY {
                         continue;
                     }
+                    let used = now - std::mem::replace(cycles, now);
                     let stack = stack(process, thread.0);
                     if !stack.is_empty() {
                         samples.stacks.push(stack);
+                        samples.weights.push(used);
                     }
                 }
             }
