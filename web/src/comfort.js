@@ -199,6 +199,7 @@ export function initComfort() {
   let t = null;
   window.addEventListener('cpw-editor-update', () => { clearTimeout(t); t = setTimeout(rememberCursor, 2000); });
   window.addEventListener('cpw-saved', rememberCursor);
+  window.addEventListener('mhde-closing', rememberCursor);
   window.addEventListener('beforeunload', () => { rememberCursor(); call('state.set', { key: 'where.lastSeen', value: Date.now() }); });
   setInterval(() => call('state.set', { key: 'where.lastSeen', value: Date.now() }), 60000);
   // back after a while (3 hours or more): say where you were, once

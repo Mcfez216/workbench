@@ -37,6 +37,7 @@ import { initNotes } from './notes.js';
 import { initRevise } from './revise.js';
 import { initIrc } from './irc.js';
 import { initMail } from './mail.js';
+import { initDesktop, inWindow } from './desktop.js';
 import { initMusic, setMusicUrl, setMusicWhere } from './music.js';
 import { initSettings, onSettingsSaved } from './settings.js';
 
@@ -122,7 +123,7 @@ const MENUS = [
       { cmd: 'keys.set', args: ['vim'], label: 'Vim (like the vault\'s Neovim)' }, { cmd: 'keys.set', args: ['standard'], label: 'Standard' }, { cmd: 'keys.set', args: ['emacs'], label: 'Emacs' },
     ] },
     { cmd: 'theme.next' }, { cmd: 'font.bigger' }, { cmd: 'font.smaller' }, { sep: true },
-    { cmd: 'view.toolbar' }, { cmd: 'view.sidebar' }, { cmd: 'view.panel' }, { cmd: 'view.files' }, { sep: true }, { cmd: 'app.settings' },
+    { cmd: 'view.toolbar' }, { cmd: 'view.sidebar' }, { cmd: 'view.panel' }, { cmd: 'view.files' }, ...(inWindow ? [{ cmd: 'view.fullscreen' }] : []), { sep: true }, { cmd: 'app.settings' },
   ] },
   { label: 'Help', hot: 'H', items: [{ cmd: 'help.start', label: 'Start screen' }, { cmd: 'help.where' }, { cmd: 'help.welcome' }, { cmd: 'help.keys' }, { cmd: 'app.palette' }, { cmd: 'app.inbox' }, { cmd: 'help.tools' }, { cmd: 'help.reference' }, { cmd: 'help.cppref' }, { cmd: 'help.man' }, { cmd: 'help.about' }] },
 ];
@@ -328,6 +329,7 @@ async function boot() {
   const root = document.getElementById('app');
   root.textContent = '';
   buildShell(root, FKEYS);
+  initDesktop();
   initEditorCommands(); initFiles(); initExercises(); initOutline(); initTerminal(); initBuild(); initTests(); initJudge(); initGit(); initGuides(); initNotes(); initRevise();
   await initIrc(); initMail(); initMusic(); initSettings(); initWelcome(); initPalette(); initNewStuff(); initStart();
   initComfort(); initProgress(); initMemviz(); initDebugger(); initTracks(); initLibraries(); initCoverage(); initDrills(); initAsmCompare(); initRussian(); initCompare(); initReference(); initSecurity(); initHabits(); appCommands();

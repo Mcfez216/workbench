@@ -1293,6 +1293,10 @@ async function test(name, fn) {
       assert.deepStrictEqual([m[4], m[5]], [m[1], m[2]], 'the checksum is looked up for the same release that is downloaded');
     }
     assert.match(ps, /Get-FileHash -Algorithm SHA256[\s\S]*isn't the file its project published/);
+    // the Rust window is what the shortcuts open when it built, with Electron's to fall back on; an update keeps what was compiled
+    assert.match(ps, /scripts\\rust\.js build[\s\S]*\$program = \$RustWindow[\s\S]*MakeLink \(Join-Path \$StartMenu "\$AppName\.lnk"\) \$program \$programArg/);
+    assert.match(ps, /MakeLink \$fallback \$electron \$appArg/);
+    assert.match(ps, /\/MIR \/XD [^\n]*\(Join-Path \$App 'window\\target'\)/);
     // Rust: rustup-init from rust-lang.org over https, checked against its .sha256, and optional
     assert.match(ps, /\$rustupFrom = 'https:\/\/static\.rust-lang\.org\/rustup\/dist\/x86_64-pc-windows-gnu\/rustup-init\.exe'/);
     assert.match(ps, /"\$rustupFrom\.sha256"[\s\S]*isn't the file rust-lang\.org published[\s\S]*Rust didn't install/);

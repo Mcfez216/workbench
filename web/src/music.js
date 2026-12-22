@@ -1,10 +1,12 @@
 // Music: YouTube Music's own player in a tab, so it keeps playing while you
 // work. In the desktop app it's an isolated web view (its own cookies, no
-// access to the rest of the app); in a browser it opens in a normal tab.
+// access to the rest of the app); in the Rust window (window/) it has a window
+// of its own, isolated the same way; in a browser it opens in a normal tab.
 
 import { h, toast } from './ui.js';
 import { call } from './rpc.js';
-import { tabs, command, status } from './layout.js';
+import { tabs, command, status, runCommand } from './layout.js';
+import { inWindow, tell } from './desktop.js';
 
 const inElectron = /\bElectron\//.test(navigator.userAgent);
 let url = 'https://music.youtube.com/';
@@ -31,9 +33,13 @@ async function openWindowsPlayer() {
 }
 
 async function openMusic(how) {
-  if (inElectron && wsl && where !== 'app' && how !== 'inside') {
+  if ((inElectron || inWindow) && wsl && where !== 'app' && how !== 'inside') {
     if (how === 'restore') return;     // don't open a window every time the app starts
     if (await openWindowsPlayer()) return;
+  }
+  if (inWindow) {
+    if (how !== 'restore') tell({ do: 'music', url });   // opens it, or brings it to the front
+    return;
   }
   if (!inElectron) {
     if (how === 'restore') return;     // don't pop a browser tab every time the window loads
@@ -77,7 +83,14 @@ async function openMusic(how) {
   });
 }
 
+// From the music window: its page's title, or null when you close it
+function nowPlaying(title) {
+  const name = (title || '').replace(/\s*[-|]?\s*YouTube Music\s*$/, '').trim();
+  status.set('music', name ? `♪ ${name.slice(0, 40)}` : '', { order: 70, title: name, onclick: () => runCommand('music.open') });
+}
+
 export function initMusic() {
+  if (inWindow) window.mhdeMusic = nowPlaying;
   command('music.open', 'Music', [], (how) => openMusic(how));
   command('music.inside', 'Music: play inside the app', [], () => openMusic('inside'));
 }

@@ -280,7 +280,7 @@ its project publishes:
 | Node.js | the setup and the app's helpers |
 | Rust (rustup) | rustc, cargo, clippy, rustfmt and rust-analyzer, the GNU toolchain (skip it with `-NoRust`; if it can't download, the rest works without it) |
 
-then the app and its Electron window, and puts **McFez's HomeBrew Development Environment (MHDE)
+then the app and its window, and puts **McFez's HomeBrew Development Environment (MHDE)
 (Windows)** in the Start menu.
 
 **Your PATH is set for you.** The tool folders are added to the end of your
@@ -289,12 +289,18 @@ then the app and its Electron window, and puts **McFez's HomeBrew Development En
 Command Prompt, PowerShell or VS Code window, not only in MHDE. Things you
 already had on PATH (your own Node.js, Git or Python) still come first, and
 so do Windows' own commands. Running the installer again doesn't add them
-twice; *Uninstall* takes them off again. `-NoPath` leaves your PATH alone. The shortcut starts `electron.exe` directly,
+twice; *Uninstall* takes them off again. `-NoPath` leaves your PATH alone. The shortcut starts the app's own program directly,
 with no script in between, so it works where group policy blocks Windows
 Script Host. Downloads go through the proxy with your
 Windows sign-in; if one is blocked, the installer says where to download it
 by hand and where to put it. *Uninstall McFez's HomeBrew Development Environment (MHDE)* removes it all
 (your settings, notes and code stay).
+
+**The window.** The installer compiles the app's own window (`mhde.exe`, in
+Rust; a few minutes the first time). It uses WebView2, the Edge engine Windows
+already has, instead of Electron's own copy of Chromium. If something is wrong
+with it, *MHDE with the old window (Electron)* is next to it in the Start menu.
+With `-NoRust`, or if it doesn't compile, the shortcut opens Electron's.
 
 What's different from Linux and WSL:
 
@@ -422,7 +428,8 @@ One Escape leaves insert mode even with the completion list open.
 ## How it's built
 
 ```
-main.js              Electron: the window, the music view's sandbox, links to your browser
+window/              the window in Rust (see below)
+main.js              the Electron window it replaces: the window, the music view's sandbox, links to your browser
 server/              the backend (Node), bound to 127.0.0.1
   index.js           HTTP + WebSocket, token and origin checks, content security policy
   cmake.js           CMake (File API for the targets), CTest, the projects, run, gdb, Valgrind
@@ -475,7 +482,7 @@ The backend is moving from Node to Rust, one group of methods at a time. It's
 off unless you ask for it:
 
 ```bash
-npm run rust start    # build it, then the app with it (web: in a browser instead)
+npm run rust start    # build it and the window, then the app with them (web: in a browser instead)
 ```
 
 `backend/` is one small program. It has the port, the token, the page and the
@@ -506,11 +513,30 @@ To move a group: write it in `backend/src/`, send its methods there in
 backends the same things and compares the answers. Data that several Node
 modules keep in memory (settings, above all) has to wait until they've moved.
 
+### The Rust window
+
+`window/` is a small program (`mhde`, under 2 MB) that starts the Rust backend and
+shows its page in the web view the system already has: WebView2 on Windows,
+WebKitGTK on Linux. It replaces `main.js` and Electron's 100 MB. You need Rust
+1.92 or newer, and on Linux `sudo apt install libwebkit2gtk-4.1-dev pkg-config`.
+
+Once `npm run rust build` has built it, `npm start` opens it too.
+`MHDE_WINDOW=electron npm start` goes back to Electron, which is still
+downloaded for now.
+
+It does what `main.js` did: one window at a time, links open in your browser,
+F11 is full screen, and closing it with unsaved files asks first (here you can
+also save them all and quit). The one difference is Music, which opens in a
+window of its own rather than a tab. That window has its own cookies, can't
+talk to the app, and only shows YouTube and Google's sign-in.
+`web/src/desktop.js` is the page's side of it.
+
 ## Tests
 
 ```bash
 npm test         # backend + the window in Chromium, against a throwaway CMake project
 npm run rust test  # cargo test, the Rust and Node answers compared, then npm test on Rust
+                 # and the Rust window, used with a real keyboard (xvfb, openbox, xdotool)
 npm run smoke    # starts the real Electron app, opens the Music tab, checks its isolation
 ```
 
