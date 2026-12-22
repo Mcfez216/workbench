@@ -540,6 +540,11 @@ npm run rust test  # cargo test, the Rust and Node answers compared, then npm te
 npm run smoke    # starts the real Electron app, opens the Music tab, checks its isolation
 ```
 
+Every push also runs on a real Windows machine at GitHub
+(`.github/workflows/windows.yml`): it runs the Windows installer, opens MHDE from
+its shortcut and uses it (`test/windows-app.js`), and runs the Rust tests. The
+results and screenshots are under the repository's *Actions* tab.
+
 `npm test` builds a throwaway home with a small CMake project in git
 (a library, tests that print what Catch2 prints, examples, a project stub
 and its solution, a judge template) so nothing is downloaded, plus local

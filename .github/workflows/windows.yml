@@ -1,0 +1,62 @@
+# Installs MHDE on a real Windows machine with its own installer, then uses it
+# (test/windows-app.js); and runs the Rust parts' tests there.
+name: Windows
+on:
+  push:
+    paths-ignore: ['vaults/**', '**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Install and use it
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the installer
+        shell: pwsh
+        run: |
+          'n' | powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows\Install-Native.ps1 -NoDesktop 2>&1 | Tee-Object install.log
+          $code = $LASTEXITCODE
+          $bad = ($code -ne 0) -or -not (Test-Path "$env:LOCALAPPDATA\CppPathWorkbenchNative\app\window\target\release\mhde.exe")
+          $warned = @(Select-String -Path install.log -Pattern '^(!!!|XXX) ' | ForEach-Object { $_.Line })
+          if ($warned) { "::warning title=Installer::$($warned -join '%0A')" }
+          if ($bad) { "::error title=Installer (exit $code)::$((Get-Content install.log -Tail 40) -join '%0A')"; exit 1 }
+      - name: Use the app
+        shell: pwsh
+        run: |
+          $node = "$env:LOCALAPPDATA\CppPathWorkbenchNative\tools\node"
+          $env:Path = "$node;$env:Path"
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\pw" | Out-Null
+          npm.cmd install --prefix "$env:RUNNER_TEMP\pw" --no-audit --no-fund playwright-core@1.63.0
+          $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"
+          node test\windows-app.js shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: |
+            shots
+            install.log
+
+  rust:
+    name: Rust tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo test (the same toolchain as the installer's)
+        shell: pwsh
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          $failed = 0
+          foreach ($crate in 'backend', 'window') {
+            cargo +stable-x86_64-pc-windows-gnu test --manifest-path "$crate\Cargo.toml" 2>&1 | Tee-Object "$crate.log"
+            if ($LASTEXITCODE -ne 0) { $failed = 1; "::error title=$crate::$((Get-Content "$crate.log" -Tail 60) -join '%0A')" }
+          }
+          exit $failed

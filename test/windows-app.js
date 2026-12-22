@@ -1,0 +1,177 @@
+'use strict';
+// MHDE as the Windows installer leaves it: opened from its Start menu shortcut
+// and used through WebView2's own debugging port. Run on GitHub's Windows
+// machine by .github/workflows/windows.yml; on a PC it would write into your
+// real settings, so it asks for CI=true.
+//   node test/windows-app.js [screenshot-dir]
+
+const { spawn, spawnSync, execFileSync } = require('child_process');
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+if (process.platform !== 'win32' || !process.env.CI) { console.log('windows-app: only for a throwaway Windows machine (CI), skipped'); process.exit(0); }
+const { chromium } = require('playwright-core');
+
+const shots = path.resolve(process.argv[2] || 'shots');
+const PORT = 9333;
+const work = path.join(os.homedir(), 'mhde-test');
+const conf = path.join(os.homedir(), '.config', 'cpp-path-workbench');
+const data = path.join(os.homedir(), '.local', 'share', 'cpp-path-workbench', 'window');
+for (const d of [shots, work, conf]) fs.mkdirSync(d, { recursive: true });
+fs.writeFileSync(path.join(conf, 'config.json'), JSON.stringify({ workspace: work, keymap: 'standard' }));
+fs.writeFileSync(path.join(work, 'notes.txt'), 'first\n');
+fs.writeFileSync(path.join(work, 'hello.cpp'), `#include <fstream>
+#include <iostream>
+
+int main() {
+    int total = 0;
+    for (int i = 1; i <= 3; ++i) {
+        total += i;
+    }
+    std::ofstream("ran.txt") << "total " << total;
+    std::cout << "total " << total << "\\n";
+}
+`);
+
+const ps = (script) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' }).trim();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, fn, ms = 20000) {
+  for (const end = Date.now() + ms; ;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`waited ${ms / 1000} s for ${what}`);
+    await wait(250);
+  }
+}
+const running = () => ps('Get-CimInstance Win32_Process | Where-Object { $_.Name -in "mhde.exe","mhde-backend.exe" -or ($_.Name -eq "node.exe" -and $_.CommandLine -like "*bridge.js*") } | ForEach-Object { $_.Name }').split(/\s+/).filter(Boolean);
+const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return ''; } };
+
+// GitHub shows these beside the run
+const note = (kind, title, text) => console.log(`::${kind} title=${title.replace(/[:,\r\n]/g, ' ')}::${text.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A').slice(0, 3500)}`);
+
+(async () => {
+  const link = ps('$l = Get-ChildItem "$([Environment]::GetFolderPath("Programs"))" -Recurse -Filter "McFez*.lnk" | Select-Object -First 1; $s = (New-Object -ComObject WScript.Shell).CreateShortcut($l.FullName); $s.TargetPath + "|" + $s.Arguments + "|" + $s.WorkingDirectory');
+  const [program, args, dir] = link.split('|');
+  console.log(`shortcut: ${link}`);
+  assert.match(program, /\\mhde\.exe$/, 'the shortcut opens the Rust window');
+  assert.strictEqual(args, '');
+
+  const app = spawn(program, [], { cwd: dir, stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` } });
+  let ended = null;
+  app.on('exit', (c) => { ended = c; });
+
+  let failed = 0;
+  let page = null;
+  const pass = [];
+  const step = async (name, fn) => {
+    try { await fn(); console.log(`  ok    ${name}`); pass.push(name); } catch (e) {
+      failed++;
+      console.log(`  FAIL  ${name}\n${e.message}`);
+      let seen = '';
+      if (page) {
+        seen = await Promise.race([page.evaluate(() => document.body.innerText), wait(4000).then(() => '(the page didn\'t answer)')]).catch((x) => x.message);
+        await page.screenshot({ path: path.join(shots, `failed-${failed}.png`), timeout: 5000 }).catch(() => {});
+      }
+      note('error', name, `${e.message}\n--- on the page:\n${seen.replace(/\n+/g, '\n').slice(-1500)}`);
+    }
+  };
+  const shot = (name) => page.screenshot({ path: path.join(shots, `${name}.png`) });
+  const open = async (file) => {
+    await page.keyboard.press('Control+p'); await page.keyboard.type(file); await wait(1000); await page.keyboard.press('Enter');
+    await page.waitForFunction((f) => document.querySelector('.tab.active')?.innerText.includes(f), file, { timeout: 15000 });
+    await page.locator('.tab-page.active .cm-content').click();
+  };
+
+  await step('the window opens with the app in it', async () => {
+    const browser = await until('WebView2', () => {
+      if (ended !== null) throw new Error(`mhde.exe stopped (exit ${ended})`);
+      return chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 3000 }).catch(() => null);
+    }, 60000);
+    page = await until('the page', () => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().startsWith('http://127.0.0.1')), 30000);
+    page.on('pageerror', (e) => note('warning', 'error in the page', e.message));
+    await page.waitForSelector('.menubar-item', { timeout: 30000 });
+    assert.ok(await page.evaluate(() => !!window.mhdeWindow));
+    assert.match(ps('(Get-Process mhde).MainWindowTitle'), /McFez's HomeBrew/);
+    await wait(1500);
+    await shot('1-start');
+  });
+  if (!page) {
+    note('error', 'what it said', `start.log:\n${read(path.join(data, 'start.log'))}\nbackend.log:\n${read(path.join(data, 'backend.log'))}\nrunning: ${running()}`);
+    ps('Stop-Process -Name mhde,mhde-backend -Force -ErrorAction SilentlyContinue');
+    process.exit(1);
+  }
+
+  await step('a file opens, takes typing and saves', async () => {
+    await open('notes.txt');
+    await page.keyboard.press('Control+End'); await page.keyboard.type('second'); await page.keyboard.press('Control+s');
+    await until('the file', () => read(path.join(work, 'notes.txt')) === 'first\nsecond', 8000);
+  });
+  await step('a terminal runs what you type', async () => {
+    await page.keyboard.press('F5'); await wait(5000);
+    await page.keyboard.type('echo $((6*7)) > from-terminal\r');
+    await until('the terminal\'s file', () => read(path.join(work, 'from-terminal')).trim() === '42', 15000);
+    await shot('2-terminal');
+  });
+  await step('Ctrl+F9 compiles a C++ program and runs it', async () => {
+    await open('hello.cpp');
+    await page.keyboard.press('Control+F9');
+    await until('the program', () => read(path.join(work, 'ran.txt')) === 'total 6', 90000);
+    await wait(1000);
+    await shot('3-run');
+  });
+  await step('the sandbox: AddressSanitizer\'s report turns the line red', async () => {
+    await page.keyboard.press('F4');
+    await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .cm-editor');
+    await page.selectOption('.tab-page.active select', { label: 'Break it: use after free (ASan)' });
+    await page.keyboard.press('Control+F9');
+    await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .cm-runtimeLine', { timeout: 90000 });
+    await shot('4-sandbox');
+  });
+  await step('the debugger stops at a breakpoint, shows the variables, and goes on', async () => {
+    await open('hello.cpp');
+    await page.keyboard.press('Control+Home');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Control+F8');
+    await page.waitForSelector('.tab-page.active .cm-bp-dot', { timeout: 5000 });
+    await page.keyboard.press('Control+Shift+D');
+    await page.waitForFunction(() => /Stopped at a breakpoint/.test(document.querySelector('.dbg-state')?.innerText || ''), null, { timeout: 120000 });
+    await page.waitForFunction(() => /total\s+0/.test(document.querySelector('.dbg-vars')?.innerText || ''), null, { timeout: 15000 });
+    await shot('5-debugger');
+    await page.keyboard.press('F5');
+    await page.waitForFunction(() => /total\s+1/.test(document.querySelector('.dbg-vars')?.innerText || ''), null, { timeout: 30000 });
+    await page.keyboard.press('Shift+F5');
+    await page.waitForFunction(() => !/Stopped at/.test(document.querySelector('.dbg-state')?.innerText || ''), null, { timeout: 15000 });
+  });
+  await step('Music opens in its own window, and says what it is', async () => {
+    await page.keyboard.press('Control+Shift+p'); await page.keyboard.type('Music'); await wait(500); await page.keyboard.press('Enter');
+    await until('its web view\'s own folder', () => fs.existsSync(path.join(data, 'music')), 15000);
+    await wait(6000);
+    assert.strictEqual(ended, null, 'the app stopped');
+    const titles = ps(`Add-Type 'using System;using System.Text;using System.Collections.Generic;using System.Runtime.InteropServices;public class W{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);public static string All(){var r=new List<string>();EnumWindows((h,l)=>{if(IsWindowVisible(h)){var s=new StringBuilder(200);GetWindowText(h,s,200);r.Add(s.ToString());}return true;},IntPtr.Zero);return String.Join("|",r);}}'; [W]::All()`);
+    assert.match(titles, /YouTube Music/);
+  });
+  await step('starting it again doesn\'t open a second one', async () => {
+    const again = spawnSync(program, [], { cwd: dir, timeout: 15000 });
+    assert.strictEqual(again.status, 0);
+    assert.strictEqual(running().filter((n) => n === 'mhde.exe').length, 1);
+  });
+  await step('closing it with unsaved changes asks; Save all and quit saves and leaves nothing running', async () => {
+    await open('notes.txt');
+    await page.keyboard.press('Control+End'); await page.keyboard.type(' third');
+    // Alt+F4's message, to the app's window and not Music's
+    ps(`Add-Type 'using System;using System.Runtime.InteropServices;public class C{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport("user32.dll")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);}'; $h=[C]::FindWindow([NullString]::Value,"McFez's HomeBrew Development Environment (MHDE)"); if ($h -eq 0) { throw "no window" }; [void][C]::PostMessage($h,0x10,0,0)`);
+    await page.waitForSelector('.dialog button:has-text("Save all and quit")', { timeout: 8000 });
+    await shot('6-unsaved');
+    await page.locator('.dialog button', { hasText: 'Save all and quit' }).click();
+    await until('it to close', () => ended !== null, 15000);
+    assert.strictEqual(read(path.join(work, 'notes.txt')), 'first\nsecond third');
+    await until('what it started to stop', () => running().length === 0, 10000).catch(() => assert.deepStrictEqual(running(), []));
+  });
+
+  if (failed) note('notice', 'backend.log', read(path.join(data, 'backend.log')).slice(-3000) || '(empty)');
+  ps('Stop-Process -Name mhde,mhde-backend -Force -ErrorAction SilentlyContinue');
+  note(failed ? 'error' : 'notice', 'MHDE on Windows', `${pass.length} of ${pass.length + failed} steps passed\n${pass.join('\n')}`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { note('error', 'windows-app', e.stack || String(e)); process.exit(1); });
