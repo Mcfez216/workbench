@@ -21,11 +21,15 @@ mod gdb;
 mod git;
 mod guides;
 mod http;
+mod imap;
 mod included;
+mod irc;
 mod learn;
 mod libraries;
 mod lsp;
+mod mail;
 mod memory;
+mod net;
 mod node;
 mod parse;
 mod paths;
@@ -33,6 +37,7 @@ mod project;
 mod roots;
 mod rpc;
 mod run;
+mod secrets;
 mod security;
 mod state;
 mod system;
@@ -123,7 +128,10 @@ async fn run() -> Result<(), String> {
     let builder = build::Builder::new(config.clone(), windows.clone(), runs.clone(), terminals.clone());
     let debugger = debugger::Debugger::new(windows.clone(), terminals.clone(), builder.clone());
     let lsp = lsp::Servers::new(windows.clone(), config.clone());
-    let app = Arc::new(rpc::App { windows, learn: Arc::new(learn::Learn::new(builder.clone())), builder, debugger: debugger.clone(), node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone(), update: Arc::new(update::Update::new(&o.root)),
+    let irc = irc::Irc::new(config.clone(), windows.clone());
+    let mail = mail::Mail::new(config.clone(), windows.clone());
+    tokio::spawn(irc.clone().start());
+    let app = Arc::new(rpc::App { irc: irc.clone(), mail: mail.clone(), windows, learn: Arc::new(learn::Learn::new(builder.clone())), builder, debugger: debugger.clone(), node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone(), update: Arc::new(update::Update::new(&o.root)),
         guides: Arc::new(guides::Guides::new(config.clone())), lsp: lsp.clone(), config, root: o.root.clone() });
 
     let server = http::router(app.clone(), o.root.join("web"), origin.clone(), token.clone());
@@ -145,6 +153,8 @@ async fn run() -> Result<(), String> {
         why = app.windows.all_closed() => println!("{why}"),
     }
     state.save_now();
+    irc.stop().await;
+    mail.disconnect().await;
     debugger.stop().await;
     terminals.stop_all();
     lsp.stop_all();

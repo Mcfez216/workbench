@@ -52,6 +52,12 @@ impl Config {
         config
     }
 
+    /// The defaults, whatever is saved
+    #[cfg(test)]
+    pub fn usual() -> Self {
+        Config { root: PathBuf::new(), now: Mutex::new(defaults(Path::new(""))) }
+    }
+
     /// The first start: the vault you have already, or else the course vaults,
     /// copied to ~/Notes. (The app's own copy doesn't count: an update replaces
     /// it.) Removing them in Settings later sticks.

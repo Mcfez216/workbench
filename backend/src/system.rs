@@ -369,6 +369,21 @@ fn setup_windows_path() {
     }
 }
 
+/// Start a program without a console window flashing up
+#[cfg(windows)]
+pub const NO_CONSOLE: u32 = 0x0800_0000;
+
+/// Windows' own PowerShell, for a script of ours. If MHDE was started from the
+/// newer PowerShell 7, that one's PSModulePath comes along, and half of this
+/// one's commands (Get-FileHash, ConvertTo-SecureString...) don't load.
+pub fn powershell() -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]).env_remove("PSModulePath");
+    #[cfg(windows)]
+    cmd.creation_flags(NO_CONSOLE);
+    cmd
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -22,7 +22,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
-use crate::{about, build, config, learn, libraries, memory, project, security, debugger, files, git, guides, lsp, node, run::Runs, state::State, terminal, update};
+use crate::{about, build, config, irc, learn, libraries, mail, memory, project, security, debugger, files, git, guides, lsp, node, run::Runs, state::State, terminal, update};
 
 /// A method's answer: JSON, or a sentence to show
 pub type Answer = Result<Box<RawValue>, String>;
@@ -49,6 +49,8 @@ pub struct App {
     pub terminals: Arc<terminal::Terminals>,
     pub builder: Arc<build::Builder>,
     pub learn: Arc<learn::Learn>,
+    pub irc: Arc<irc::Irc>,
+    pub mail: Arc<mail::Mail>,
     pub debugger: Arc<debugger::Debugger>,
     pub update: Arc<update::Update>,
     pub config: Arc<config::Config>,
@@ -147,6 +149,14 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
         m if m.starts_with("security.") || m == "man.page" => {
             let (method, params, builder) = (m.to_string(), well_formed(params), app.builder.clone());
             later(Box::pin(async move { security::call(&method, &params, &builder).await }));
+        }
+        m if m.starts_with("irc.") => {
+            let (method, params, irc) = (m.to_string(), well_formed(params), app.irc.clone());
+            later(Box::pin(async move { irc.call(&method, &params).await }));
+        }
+        m if m.starts_with("mail.") => {
+            let (method, params, mail) = (m.to_string(), well_formed(params), app.mail.clone());
+            later(Box::pin(async move { mail.call(&method, &params).await }));
         }
         "memviz.trace" => {
             let (params, builder) = (well_formed(params), app.builder.clone());

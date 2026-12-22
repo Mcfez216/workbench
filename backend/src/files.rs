@@ -266,7 +266,7 @@ fn trash(p: OneFile) -> Result<serde_json::Value, String> {
     let (mut cmd, bin) = if cfg!(windows) {
         let mut c = Command::new("powershell.exe");
         // the path goes in the environment, where no character in it is special
-        c.args(["-NoProfile", "-NonInteractive", "-Command", RECYCLE]).env("CPW_TRASH", &f);
+        c.args(["-NoProfile", "-NonInteractive", "-Command", RECYCLE]).env("CPW_TRASH", &f).env_remove("PSModulePath");
         (c, "the Recycle Bin")
     } else {
         let mut c = Command::new("gio");

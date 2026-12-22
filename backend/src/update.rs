@@ -18,11 +18,9 @@ use serde_json::{Value, json};
 use tokio::process::Command;
 
 use crate::rpc::{Answer, answer};
+use crate::system;
 
 pub const PAGE: &str = "https://github.com/mcfez216/workbench/releases/tag/windows-build";
-
-#[cfg(windows)]
-const NO_CONSOLE: u32 = 0x0800_0000;
 
 pub struct Update {
     root: PathBuf,
@@ -129,10 +127,8 @@ impl Update {
     }
 
     fn powershell(&self, what: &str) -> Command {
-        let mut cmd = Command::new("powershell.exe");
-        cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(self.root.join("windows").join("Update.ps1")).arg(what);
-        #[cfg(windows)]
-        cmd.creation_flags(NO_CONSOLE);
+        let mut cmd = system::powershell();
+        cmd.arg("-File").arg(self.root.join("windows").join("Update.ps1")).arg(what);
         cmd
     }
 
@@ -153,7 +149,7 @@ impl Update {
 /// What it printed, or what went wrong in its own words
 async fn output(mut cmd: Command, name: &str) -> Result<String, String> {
     #[cfg(windows)]
-    cmd.creation_flags(NO_CONSOLE);
+    cmd.creation_flags(system::NO_CONSOLE);
     let out = cmd.stdin(std::process::Stdio::null()).kill_on_drop(true).output().await.map_err(|e| format!("{name} didn't start: {e}"))?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());

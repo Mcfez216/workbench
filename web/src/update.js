@@ -48,11 +48,15 @@ async function offer(found) {
   });
   if (!yes) return;
   status.set('update', '▲ Downloading...', { order: 1 });
-  const got = await call('update.get').finally(() => badge(found));
+  const failed = (err) => dialog({ title: 'MHDE wasn\'t updated', body: h('div', {}, h('p', { class: 'update-failed' }, err.message), h('p', {}, 'The one you have still works. You can also ', h('a', { href: found.page, target: '_blank', rel: 'noopener' }, 'download the new one yourself'), '.')) });
+  let got;
+  try { got = await call('update.get'); } catch (err) { await failed(err); return; } finally { badge(found); }
   if (got.restart) { badge(null); toast('Updated. Close MHDE and start it again to use the new one.', 'ok', 15000); return; }
   const install = () => call('update.install');
-  if (inWindow) { await quit(install); return; }
-  await install();
+  try {
+    if (inWindow) { await quit(install); return; }
+    await install();
+  } catch (err) { await failed(err); return; }
   await dialog({ title: 'Ready', body: h('p', {}, 'The installer is waiting in its own window: close this one, and it goes on.') });
 }
 
