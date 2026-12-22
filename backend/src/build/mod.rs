@@ -416,7 +416,7 @@ impl Builder {
     /// Your program, in a terminal of its own that stays until you press
     /// Enter. What it prints is watched for sanitizer reports. `flags`: what it
     /// was built with.
-    async fn run_program(&self, cwd: &Path, command: &str, title: String, env: HashMap<String, String>, flags: &[String]) -> Result<Opened, String> {
+    pub async fn run_program(&self, cwd: &Path, command: &str, title: String, env: HashMap<String, String>, flags: &[String]) -> Result<Opened, String> {
         let script = format!(
             "{command}\nstatus=$?\nprintf '\\n\\033[7m[exited with status %s - press Enter to close]\\033[0m' \"$status\"\nread -r _"
         );
@@ -447,7 +447,7 @@ fn told(r: &Streamed) -> Value {
 }
 
 /// 'quoted' for a shell
-fn q(s: impl AsRef<std::ffi::OsStr>) -> String {
+pub fn q(s: impl AsRef<std::ffi::OsStr>) -> String {
     format!("'{}'", s.as_ref().to_string_lossy().replace('\'', r"'\''"))
 }
 

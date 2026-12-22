@@ -527,12 +527,75 @@ async function learning(c, w) {
   return got;
 }
 
+// Starting things, libraries, the security lab and the memory view
+async function making(c, w) {
+  const got = [];
+  const tidy = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(plain(v, w)).replace(/\/tmp\/cc\w+/g, '/tmp/cc').replace(/"runId":"\d+"/g, '"runId":0').replace(/"(id|terminal)":"?\d+"?/g, '"$1":0').replace(/0x7ff[0-9a-f]+/g, '0x7ff').replace(/0x5[0-9a-f]{11}/g, '0x5').replace(/0x[0-9a-f]{15,16}\b/g, '0x').replace(/std::vector of length -?\d{4,}[^"]*/g, 'garbage').replace(/"seconds":[0-9.e-]+/g, '"seconds":0')));
+  const ask = async (m, p = {}) => { const r = await c.call(m, p).catch((e) => ({ threw: e.message })); got.push(['make', [m, tidy(p)], tidy(r && r.files ? { ...r, files: [...r.files].sort() } : r)]); return r; };
+  const put = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+  const show = (f) => got.push(['make', ['holds', tidy(f)], fs.existsSync(f) ? tidy(fs.readFileSync(f, 'utf8')) : null]);
+  const dir = `${w}/new`;
+
+  for (const lang of ['c', 'cpp', 'rust']) for (const kind of ['console', 'library', 'cli', 'game', 'web', 'bench', 'makefile']) {
+    const r = await ask('project.create', { dir, name: `My ${lang}-${kind}`, lang, kind, git: kind === 'library' });
+    if (r.root) for (const f of [...r.files].sort()) show(path.join(r.root, f));
+  }
+  for (const p of [{ name: 'My c-cli', lang: 'c' }, { name: '2d', lang: 'cpp' }, { name: '2d', lang: 'rust' }, { name: '!' }, { name: '', lang: 'c' }]) await ask('project.create', { dir, git: false, ...p });
+  for (const kind of ['main', 'header', 'source', 'other']) for (const [f, lang] of [['a.c'], ['a.cpp'], ['a.rs'], ['my head.h'], ['my head.h', 'cpp'], ['x.h', 'c'], ['x.hpp'], ['y', 'c'], ['z.txt', 'rust']]) { const file = `${dir}/files/${kind}-${lang || 'x'}/${f}`; await ask('project.newFile', { file, kind, lang }); show(file); }
+  await ask('project.newFile', { file: `${dir}/files/main-x/a.c` });
+  for (const lang of ['c', 'cpp', 'rust', undefined]) { const r = await ask('project.newPair', { dir: `${dir}/pair-${lang}`, name: 'My thing', lang }); if (r.files) r.files.forEach(show); }
+  await ask('project.newPair', { dir: `${dir}/pair-c`, name: 'My thing', lang: 'c' }); await ask('project.newPair', { dir, name: '' });
+
+  // header and source, and tests for a function
+  for (const f of ['p/CMakeLists.txt', 'p/src/a.cpp', 'p/include/a.hpp', 'p/src/deep/er/b.c', 'p/odd/place/b.h', 'p/src/c.cc', 'p/src/c.h', 'p/build/lost.h', 'p/src/lost.c', 'q/x/d.c', 'q/include/d.h', 'q/x/e.c', 'q/e.h']) put(`${w}/pairs/${f}`, f.endsWith('.txt') ? 'project(p)\nadd_library(core src/a.cpp)\n' : '');
+  for (const f of ['p/src/a.cpp', 'p/include/a.hpp', 'p/src/deep/er/b.c', 'p/odd/place/b.h', 'p/src/c.cc', 'p/src/lost.c', 'q/x/d.c', 'q/include/d.h', 'q/x/e.c', 'p/CMakeLists.txt', 'none.c']) await ask('files.counterpart', { file: `${w}/pairs/${f}` });
+  for (const [f, func, signature] of [['p/src/a.cpp', 'twice', 'int twice(int x) {'], ['p/src/lost.c', 'sum', 'int sum(int a,\n int b)\n{'], ['p/src/lost.c', 'more', ''], ['p/include/a.hpp', 'a::b'], ['q/x/e.c', 'solo', 'void solo(void)'], ['q/x/d.c', '']]) { const p = { file: `${w}/pairs/${f}`, func, signature }; const r = await ask('project.testFor', p); await ask('project.testFor', p); if (r.file) show(r.file); }
+  show(`${w}/pairs/p/CMakeLists.txt`);
+
+  // libraries
+  for (const lang of ['c', 'cpp', 'rust']) await ask('libs.list', { lang });
+  const lists = put(`${w}/libs/CMakeLists.txt`, 'project(x)\nadd_executable(one a.cpp)\n  add_library( two STATIC b.cpp)\n\n\n'), root = path.dirname(lists);
+  await ask('libs.addCmake', { root, id: 'fmt' }); for (const id of ['fmt', 'json', 'cjson', 'raylib', 'fmt', 'none']) await ask('libs.addCmake', { root, id, target: 'one' }); show(lists);
+  put(lists, 'add_executable(one a.cpp)'); await ask('libs.addCmake', { root, id: 'catch2' }); show(lists); await ask('libs.addCmake', { root: `${w}/none`, id: 'fmt' });
+  await ask('libs.searchCrates', { q: 'a;b' }); await ask('libs.searchCrates', {}); await ask('libs.addCrate', { root, add: '--help' }); await ask('libs.addCrate', { root, add: '' });
+
+  // the security lab
+  const source = '#include <stdio.h>\n#include <string.h>\nint loud(const char *s) { char b[16]; strcpy(b, s); return puts(b); }\nint main(int c, char **v) { return loud(v[c-1]); }\n';
+  await ask('security.compare', { source, lang: 'c' }); await ask('security.compare', { source: '#include <iostream>\nstruct A { void f(int) { std::cout << 1; } }; int main() { A().f(2); }\n', lang: 'cpp' });
+  const made = path.join(HOME, '.local/share/cpp-path-workbench/hardening');
+  for (const v of ['off', 'hardened']) for (const what of ['overview', 'sections', 'symbols', 'strings', 'disasm']) await ask('security.inspect', { exe: `${made}/prog-${v}`, what });
+  await ask('security.inspect', { exe: `${made}/prog-default`, what: 'disasm', symbol: 'main' }); await ask('security.inspect', { exe: `${made}/prog-default`, what: 'disasm', symbol: 'nope' }); await ask('security.inspect', { exe: `${made}/prog-default`, what: 'x' });
+  await ask('security.compare', { source: 'nope', lang: 'c' });
+  await ask('security.checksec', { exe: lists }); await ask('security.checksec', { exe: `${w}/none` });
+  const alone = put(`${w}/sec/one.c`, source); await c.call('cmake.run', { file: alone }); await ask('security.binaries', { file: alone }); await ask('security.binaries', { file: null });
+  await ask('security.checksec', { exe: `${w}/sec/one` }); const cert = await ask('security.cert', { file: alone }); assert.ok(cert.problems.length);
+  put(`${w}/sec/text.h`, 'int len(const char *s);\n'); const lib = put(`${w}/sec/text.c`, '#include "text.h"\nint len(const char *s) { return s[0] == 33 && s[1] == 33 ? *(volatile int *)8 : 1; }\n');
+  for (const [func, signature] of [['len', 'int len(const char *s) {'], ['len', ''], ['a::raw', 'void raw(const uint8_t *d, size_t n)'], ['raw2', 'void raw2(const char *d, size_t n)'], ['other', 'int other(int a, struct x *b)'], ['', '']]) { const r = await ask('security.fuzzTemplate', { file: lib, func, signature }); if (r.file) show(r.file); }
+  await ask('security.fuzzTemplate', { file: `${w}/sec/none.cpp`, func: 'x::y', signature: 'int y(std::string s) {' }); show(`${w}/sec/fuzz_x_y.cpp`);
+  for (const f of ['raw2', 'other', 'a_raw']) fs.rmSync(`${w}/sec/fuzz_${f}.c`);
+  const ran = await ask('security.fuzz', { file: `${w}/sec/fuzz_len.c`, seconds: 5 }); await ask('security.fuzz', { file: alone }); await ask('security.fuzz', { source: 'int LLVMFuzzerTestOneInput(', lang: 'c' });
+  await new Promise((r) => setTimeout(r, 7000));
+  const found = await c.call('security.crashes', { file: `${w}/sec/fuzz_len.c` }); got.push(['make', ['crashes'], ran.ok && found.crashes.length > 0 && found.crashes.every((x) => /^0000 {2}/.test(x.hex) && x.kind === 'crash')]);
+  await ask('security.crashes', { source: '', lang: 'cpp' });
+  for (const page of ['printf', '3 strlen', '-H x', '', 'no-such-page']) await ask('man.page', { page });
+
+  // the memory view
+  for (const [lang, src, input] of [
+    ['c', '#include <stdio.h>\n#include <stdlib.h>\nstruct p { int x; char *name; };\nstatic void bump(int *x) {\n    *x += 1;\n}\nint main(void) {\n    int a[3] = {1, 2, 3}, n = 4, *mid = &a[1], *none = NULL;\n    const char *word = "hi \\"you\\"";\n    struct p one = { 1, "é" };\n    struct p *heap = malloc(sizeof *heap);\n    void *any = heap; void (*f)(int *) = bump;\n    *heap = one;\n    f(&n);\n    printf("%d %s\\n", n, word);\n    free(heap);\n    return 3 + *mid - *mid;\n}\n'],
+    ['cpp', '#include <vector>\n#include <string>\nint main() {\n    std::vector<int> v{1, 2};\n    std::string s = "x";\n    int &r = v[0];\n    for (int i = 0; i < 2; i++) {\n        r += i;\n    }\n    return 0;\n}\n'],
+    ['c', '#include <stdio.h>\nint main(void) {\n    int n = 0;\n    scanf("%d", &n);\n    int *p = 0;\n    *p = n;\n    return 0;\n}\n', '42\n'],
+    ['c', 'int main(void) {\n    int s = 0;\n    for (int i = 0; i < 400; i++)\n        s += i;\n    return 0;\n}\n'], ['c', 'nope'],
+  ]) await ask('memviz.trace', { lang, source: src, input });
+  for (const t of await c.call('pty.list')) await c.call('pty.close', { id: t.id });
+  return got;
+}
+
 // One backend's answers to everything in one part of it
 async function side(name, part) {
   const start = name === 'node' ? node.startServer : rust.startServer;
-  if (part === 'learning') {
+  if (part !== 'window') {
     const w = world('world'), c = await connect(start);
-    const got = await learning(c, w);
+    const got = await (part === 'learning' ? learning : making)(c, w);
     await c.close();
     return JSON.stringify(got).split(path.basename(HOME)).join('HOME');
   }
@@ -585,14 +648,14 @@ async function side(name, part) {
     require('child_process').spawn(process.execPath, [__filename, name, of, out], { stdio: 'inherit' })
       .on('close', (code) => (code ? reject(new Error(`the ${name} side stopped (${code})`)) : resolve(JSON.parse(fs.readFileSync(out, 'utf8')))));
   });
-  const one = async (name) => (await Promise.all([part(name, 'window'), part(name, 'learning')])).flat();
+  const one = async (name) => (await Promise.all([part(name, 'window'), part(name, 'learning'), part(name, 'making')])).flat();
   const both = [one('node'), one('rust')];
   let bad = only ? 0 : await programs();
   const said = await Promise.all(both);
   if (!only) bad += parsers();
   let same = 0;
   said[0].forEach((n, i) => {
-    if (/^(build|learn)$/.test(n[0])) said[1][i] = common(said[1][i], n);
+    if (/^(build|learn|make)$/.test(n[0])) said[1][i] = common(said[1][i], n);
     // a tool that writes to both streams at once: half lines in any order
     const letters = (x) => x[0] === 'build told' && x[3] && [...x[3].join('')].sort().join('');
     if (letters(n) && letters(n) === letters(said[1][i])) said[1][i][3] = n[3];

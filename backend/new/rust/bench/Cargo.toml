@@ -1,0 +1,10 @@
+[package]
+name = "@PACKAGE@"
+version = "0.1.0"
+edition = "@EDITION@"
+
+[dependencies]
+
+# benchmarks: optimised, with the symbols kept for profilers
+[profile.release]
+debug = true

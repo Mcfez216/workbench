@@ -17,6 +17,7 @@ use super::{Learn, data, first_chars, load, now, parsed, same, save, signal_name
 use crate::build::single::Compile;
 use crate::build::{exe, write};
 use crate::files::failed;
+use crate::included;
 use crate::parse::Problem;
 use crate::paths::{expand, home, text};
 use crate::run::{Capture, Captured, Stream};
@@ -122,16 +123,7 @@ static TRACKS: LazyLock<Vec<Track>> = LazyLock::new(|| {
 
 /// The finished programs, and the originals to port
 fn given(id: &str, name: &str) -> Option<&'static str> {
-    macro_rules! files {
-        ($($f:literal),*) => { [$(($f, include_str!(concat!("../../learn/tracks/", $f)))),*] };
-    }
-    static FILES: &[(&str, &str)] = &files![
-        "adventure/solution.c", "adventure/solution.cpp", "adventure/solution.rs", "count/solution.c", "count/solution.cpp", "count/solution.rs",
-        "jsonq/solution.c", "jsonq/solution.cpp", "jsonq/solution.rs", "kv/solution.c", "kv/solution.cpp", "kv/solution.rs",
-        "todo/solution.c", "todo/solution.cpp", "todo/solution.rs", "port-caesar/original.c", "port-caesar/solution.cpp", "port-caesar/solution.rs",
-        "port-rpn/original.c", "port-rpn/solution.cpp", "port-rpn/solution.rs", "port-stats/original.c", "port-stats/solution.cpp", "port-stats/solution.rs"
-    ];
-    FILES.iter().find(|(f, _)| *f == format!("{id}/{name}")).map(|(_, text)| *text)
+    included::file(included::TRACKS, &format!("{id}/{name}"))
 }
 
 fn ending(lang: &str) -> &str {

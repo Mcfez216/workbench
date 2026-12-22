@@ -26,6 +26,7 @@ use tokio::sync::mpsc::unbounded_channel;
 
 use crate::build::{Builder, Ready};
 use crate::gdb::{Gdb, News};
+use crate::run::whole_env;
 use crate::paths::text;
 use crate::rpc::{Answer, Windows, answer};
 use crate::terminal::Terminals;
@@ -265,7 +266,7 @@ impl Debugger {
             Ok(ready) => ready,
             Err(answer) => return Ok(answer),
         };
-        let mut env: BTreeMap<String, String> = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
+        let mut env = whole_env();
 
         // A terminal for the program
         let (mut terminal, mut tty) = (None, None);

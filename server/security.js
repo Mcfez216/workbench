@@ -192,7 +192,7 @@ async function inspect({ exe, what = 'overview', symbol }) {
   if (what === 'overview') {
     const h = await run('readelf', ['-W', '-h', f]);
     const pick = (k) => ((h.out.match(new RegExp(`${k}:\\s+(.*)`)) || [])[1] || '').trim();
-    const libs = ((await run('readelf', ['-W', '-d', f])).out.match(/Shared library: \[([^\]]+)\]/g) || []).map((x) => x.slice(16, -1));
+    const libs = ((await run('readelf', ['-W', '-d', f])).out.match(/Shared library: \[([^\]]+)\]/g) || []).map((x) => x.slice(17, -1));
     return { exe: f, size: fs.statSync(f).size, class: pick('Class'), machine: pick('Machine'), type: pick('Type'), entry: pick('Entry point address'), libs, checksec: (await checksec({ exe: f })).items };
   }
   if (what === 'sections') {

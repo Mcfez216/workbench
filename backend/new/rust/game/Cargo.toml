@@ -1,0 +1,7 @@
+[package]
+name = "@PACKAGE@"
+version = "0.1.0"
+edition = "@EDITION@"
+
+[dependencies]
+macroquad = "0.4"

@@ -172,6 +172,11 @@ impl Builder {
         Some(m)
     }
 
+    /// The programs a project has built, as far as we know without asking CMake
+    pub fn cmake_programs(&self, root: &Path) -> Vec<(String, PathBuf)> {
+        self.model(root).iter().flat_map(|m| m.programs()).filter_map(|t| Some((t.name.clone(), t.artifact.clone()?))).collect()
+    }
+
     pub(super) async fn configure(&self, root: &Path, fresh: bool) -> Result<Value, String> {
         let build = build_dir(root);
         let query = build.join(".cmake/api/v1/query");

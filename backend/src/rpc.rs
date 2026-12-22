@@ -22,7 +22,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
-use crate::{about, build, config, learn, debugger, files, git, guides, lsp, node, run::Runs, state::State, terminal, update};
+use crate::{about, build, config, learn, libraries, memory, project, security, debugger, files, git, guides, lsp, node, run::Runs, state::State, terminal, update};
 
 /// A method's answer: JSON, or a sentence to show
 pub type Answer = Result<Box<RawValue>, String>;
@@ -139,6 +139,22 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
         m if learn::Learn::answers(m) => {
             let (method, params, learn) = (m.to_string(), well_formed(params), app.learn.clone());
             later(Box::pin(async move { learn.call(&method, &params).await }));
+        }
+        m if project::METHODS.contains(&m) => {
+            let (method, params, config) = (m.to_string(), well_formed(params), app.config.clone());
+            on_a_thread(Box::new(move || project::call(&method, &params, &config)));
+        }
+        m if m.starts_with("security.") || m == "man.page" => {
+            let (method, params, builder) = (m.to_string(), well_formed(params), app.builder.clone());
+            later(Box::pin(async move { security::call(&method, &params, &builder).await }));
+        }
+        "memviz.trace" => {
+            let (params, builder) = (well_formed(params), app.builder.clone());
+            later(Box::pin(async move { memory::trace(&params, &builder).await }));
+        }
+        m if m.starts_with("libs.") => {
+            let (method, params, builder) = (m.to_string(), well_formed(params), app.builder.clone());
+            later(Box::pin(async move { libraries::call(&method, &params, &builder).await }));
         }
         m if m.starts_with("git.") => {
             let (method, params) = (m.to_string(), well_formed(params));

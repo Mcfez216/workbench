@@ -1,0 +1,280 @@
+# "Add a library". C and C++: a pinned version that CMake downloads and builds
+# itself (FetchContent), `commit` being where the tag pointed when this was
+# written. Rust: the crates everybody uses, in plain words.
+
+[[library]]
+id = "fmt"
+name = "fmt"
+langs = ["cpp"]
+version = "12.2.1"
+commit = "208219daff58f2a7438f6931cc2ddc358acf33ef"
+about = 'Text formatting: fmt::print("{} is {}\n", name, age). What std::format and std::print grew from, on every compiler.'
+repo = "https://github.com/fmtlib/fmt.git"
+link = "fmt::fmt"
+example = '''
+#include <fmt/core.h>
+
+int main()
+{
+    fmt::print("{} is {} years old\n", "Ada", 36);
+}
+'''
+
+[[library]]
+id = "cli11"
+name = "CLI11"
+langs = ["cpp"]
+version = "v2.7.2"
+commit = "cbd58a3696887b34c70949aef21a71735a0c2ad5"
+about = "Command-line arguments: options, flags, --help written for you."
+repo = "https://github.com/CLIUtils/CLI11.git"
+link = "CLI11::CLI11"
+example = '''
+#include <CLI/CLI.hpp>
+#include <iostream>
+
+int main(int argc, char** argv)
+{
+    CLI::App app{"A tool of mine"};
+    int count = 1;
+    bool loud = false;
+    app.add_option("-n,--count", count, "How many times");
+    app.add_flag("-l,--loud", loud, "Shout");
+    CLI11_PARSE(app, argc, argv);
+    for (int i = 0; i < count; ++i) std::cout << (loud ? "HELLO\n" : "hello\n");
+}
+'''
+
+[[library]]
+id = "json"
+name = "nlohmann/json"
+langs = ["cpp"]
+version = "v3.12.0"
+about = 'JSON that feels like a built-in type: auto j = json::parse(text); j["name"].get<std::string>().'
+url = "https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz"
+hash = "42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa"
+link = "nlohmann_json::nlohmann_json"
+example = '''
+#include <nlohmann/json.hpp>
+#include <iostream>
+
+int main()
+{
+    auto j = nlohmann::json::parse(R"({"name": "Ada", "langs": ["C", "Rust"]})");
+    std::cout << j["name"].get<std::string>() << " knows " << j["langs"].size() << " languages\n";
+    j["age"] = 36;
+    std::cout << j.dump(2) << '\n';
+}
+'''
+
+[[library]]
+id = "spdlog"
+name = "spdlog"
+langs = ["cpp"]
+version = "v1.17.0"
+commit = "79524ddd08a4ec981b7fea76afd08ee05f83755d"
+about = 'Logging with levels and timestamps: spdlog::info("started"), spdlog::warn("{} retries", n).'
+repo = "https://github.com/gabime/spdlog.git"
+link = "spdlog::spdlog"
+example = '''
+#include <spdlog/spdlog.h>
+
+int main()
+{
+    spdlog::info("starting up");
+    spdlog::warn("{} retries left", 3);
+    spdlog::set_level(spdlog::level::debug);
+    spdlog::debug("now you see debug messages");
+}
+'''
+
+[[library]]
+id = "httplib"
+name = "cpp-httplib"
+langs = ["cpp"]
+version = "v0.67.0"
+commit = "7800c3dc5b33285cbb18baa5998de4ff7ef63515"
+about = 'A web server (or client) in one header: svr.Get("/", ...) and svr.listen("127.0.0.1", 8080).'
+repo = "https://github.com/yhirose/cpp-httplib.git"
+link = "httplib::httplib"
+example = '''
+#include <httplib.h>
+#include <iostream>
+
+int main()
+{
+    httplib::Server svr;
+    svr.Get("/", [](const httplib::Request&, httplib::Response& res) {
+        res.set_content("Hello from C++!\n", "text/plain");
+    });
+    std::cout << "Open http://localhost:8080 (Ctrl+C stops it)\n";
+    svr.listen("localhost", 8080);
+}
+'''
+
+[[library]]
+id = "doctest"
+name = "doctest"
+langs = ["cpp"]
+version = "v2.5.3"
+commit = "2d0a9359a60c51affe2a9bebb1be1dca47868151"
+about = 'Tests in one light header: TEST_CASE("adds") { CHECK(add(2, 2) == 4); }.'
+repo = "https://github.com/doctest/doctest.git"
+link = "doctest::doctest"
+example = '''
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+
+int add(int a, int b) { return a + b; }
+
+TEST_CASE("add adds")
+{
+    CHECK(add(2, 2) == 4);
+    CHECK(add(-1, 1) == 0);
+}
+'''
+
+[[library]]
+id = "catch2"
+name = "Catch2"
+langs = ["cpp"]
+version = "v3.16.1"
+commit = "08092139210881f01a34e60c5f2fd6afa0ea4024"
+about = "The test framework the CPP-Path vault uses: TEST_CASE, REQUIRE, sections, and a main written for you."
+repo = "https://github.com/catchorg/Catch2.git"
+link = "Catch2::Catch2WithMain"
+example = '''
+#include <catch2/catch_test_macros.hpp>
+
+int add(int a, int b) { return a + b; }
+
+TEST_CASE("add adds")
+{
+    REQUIRE(add(2, 2) == 4);
+}
+'''
+
+[[library]]
+id = "raylib"
+name = "raylib"
+langs = ["c","cpp"]
+version = "6.2"
+commit = "02566453880e06bec97f5b8160fa6fe1e98397ca"
+about = "Games and graphics, simply: a window, shapes, text, images, sound and input in a few calls. Written in C, easy from C++."
+repo = "https://github.com/raysan5/raylib.git"
+link = "raylib"
+options = '''
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(BUILD_GAMES OFF CACHE BOOL "" FORCE)'''
+needs = "On Ubuntu it needs: sudo apt install libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev (WSL shows the window through WSLg)."
+example = '''
+#include "raylib.h"
+
+int main(void)
+{
+    InitWindow(800, 450, "My game");
+    SetTargetFPS(60);
+    float x = 400;
+    while (!WindowShouldClose()) {
+        if (IsKeyDown(KEY_RIGHT)) x += 4;
+        if (IsKeyDown(KEY_LEFT)) x -= 4;
+        BeginDrawing();
+        ClearBackground(RAYWHITE);
+        DrawText("Arrow keys move the ball", 20, 20, 20, DARKGRAY);
+        DrawCircle((int)x, 225, 30, MAROON);
+        EndDrawing();
+    }
+    CloseWindow();
+    return 0;
+}
+'''
+
+[[library]]
+id = "cjson"
+name = "cJSON"
+langs = ["c"]
+version = "v1.7.19"
+commit = "c859b25da02955fef659d658b8f324b5cde87be3"
+about = "JSON in plain C: cJSON_Parse, cJSON_GetObjectItem, cJSON_Print, and cJSON_Delete to free it all."
+repo = "https://github.com/DaveGamble/cJSON.git"
+link = "cjson"
+include = "${cjson_SOURCE_DIR}"
+options = '''
+set(ENABLE_CJSON_TEST OFF CACHE BOOL "" FORCE)
+set(ENABLE_CJSON_UNINSTALL OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_AND_STATIC_LIBS OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)'''
+example = '''
+#include <stdio.h>
+#include "cJSON.h"
+
+int main(void)
+{
+    cJSON *root = cJSON_Parse("{\"name\": \"Ada\", \"age\": 36}");
+    if (!root) return 1;
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(root, "name");
+    if (cJSON_IsString(name)) printf("name: %s\n", name->valuestring);
+    cJSON_Delete(root);   /* one call frees the whole tree */
+    return 0;
+}
+'''
+
+[[crate]]
+name = "clap"
+about = "Command-line arguments with --help, from a struct: #[derive(Parser)]."
+add = "clap --features derive"
+
+[[crate]]
+name = "serde"
+about = "Turn your structs into JSON, TOML... and back: #[derive(Serialize, Deserialize)]. Add serde_json with it."
+add = "serde --features derive"
+
+[[crate]]
+name = "serde_json"
+about = "JSON: serde_json::from_str and to_string_pretty (with serde)."
+add = "serde_json"
+
+[[crate]]
+name = "anyhow"
+about = "Easy errors for programs: fn main() -> anyhow::Result<()>, and ? on anything."
+add = "anyhow"
+
+[[crate]]
+name = "thiserror"
+about = "Your own error types with #[derive(Error)], for libraries."
+add = "thiserror"
+
+[[crate]]
+name = "rand"
+about = "Random numbers: rand::random::<u8>(), rng.random_range(1..=6)."
+add = "rand"
+
+[[crate]]
+name = "regex"
+about = "Regular expressions, guaranteed fast (no catastrophic backtracking)."
+add = "regex"
+
+[[crate]]
+name = "itertools"
+about = 'More iterator tools: sorted(), unique(), join(", "), tuple_windows().'
+add = "itertools"
+
+[[crate]]
+name = "rayon"
+about = "Make a loop parallel by changing iter() to par_iter()."
+add = "rayon"
+
+[[crate]]
+name = "chrono"
+about = "Dates and times: today, durations, formatting."
+add = "chrono"
+
+[[crate]]
+name = "crossterm"
+about = "Terminal control: colours, cursor, raw keyboard input (for terminal games)."
+add = "crossterm"
+
+[[crate]]
+name = "macroquad"
+about = "Simple 2D games: a window, shapes, textures, input, with an async main loop."
+add = "macroquad"

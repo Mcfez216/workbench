@@ -6,7 +6,7 @@
 //! underneath, which starts a program and sees it to its end: feeding it its
 //! input, reading both its outputs, and watching the clock, all at once.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
@@ -32,6 +32,11 @@ const MAX_TEXT: usize = 4 * MB;
 /// After stopping a program: how long its output may stay open
 const LINGER: Duration = Duration::from_secs(2);
 
+/// This program's own environment
+pub fn whole_env() -> BTreeMap<String, String> {
+    std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect()
+}
+
 /// What to run. `env` is all of it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,7 +51,7 @@ struct Program {
 
 impl Program {
     fn new(cmd: &str, args: Vec<String>, cwd: &Path) -> Self {
-        let env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
+        let env = whole_env().into_iter().collect();
         Program { cmd: cmd.into(), args, cwd: paths::text(cwd), env, input: None, timeout_ms: None }
     }
 }
