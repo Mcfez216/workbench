@@ -159,9 +159,9 @@ async function openSettings() {
       showLogin();
       page.append(h('div', { class: 'form' },
         h('h2', {}, 'Look'),
-        ...field('Theme', f.theme, 'The retro themes are the DOS screens you remember; Amber CRT is a monochrome monitor; Modern is a plain dark editor.'),
+        ...field('Theme', f.theme, 'The retro themes are the DOS screens you remember; the CRTs are monochrome monitors; Studio 2005 and Classic 98 are the Windows years. Modern, Calm and Monokai are plain and dark, Paper is light.'),
         ...field('Retro colours', f.palette, 'Soft keeps the DOS look with toned-down colours that are easy on an LCD (no full-brightness blue and yellow). Authentic VGA is the real 1991 palette.'),
-        ...field('Colour by language', f.langColours, 'The theme\'s main colour follows the language switch: C a lighter blue, C++ the dark blue, Rust orange. Every theme except Amber CRT.'),
+        ...field('Colour by language', f.langColours, 'The theme\'s main colour follows the language switch: C a lighter blue, C++ the dark blue, Rust orange. Every theme except the CRTs.'),
         ...field('Retro font', f.retroFont, 'The VGA pixel font is only sharp at 16px or 32px. The modern font keeps the frames and colours and works at any size.'),
         ...field('Text size', sizeHost),
         ...field('Editor keys', f.keymap, 'Vim matches the vault\'s Neovim setup (:CMakeBuild, \\cb, \\ct, :A...). Vim and Emacs keys get every key except F1-F12 and Ctrl+Shift combinations.'),

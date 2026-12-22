@@ -860,11 +860,13 @@ async function main() {
 
     await step('every theme applies (and saves)', async () => {
       await page.locator('.tab', { hasText: '03_square.cpp' }).first().click();
-      for (const name of ['turbo', 'norton', 'amber', 'modern', 'calm', 'blue']) {
+      for (const name of ['turbo', 'norton', 'amber', 'modern', 'calm', 'studio', 'classic', 'paper', 'monokai', 'green', 'blue']) {
         await page.keyboard.press('Control+Shift+Y');
         await page.waitForTimeout(250);
         const t = await page.evaluate(() => document.documentElement.dataset.theme);
         assert.strictEqual(t, name);
+        const scheme = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+        assert.strictEqual(scheme, ['studio', 'classic', 'paper'].includes(name) ? 'light' : 'dark');
         await shot(`13-theme-${name}`);
       }
     });

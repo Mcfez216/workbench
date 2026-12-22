@@ -908,6 +908,36 @@ async function test(name, fn) {
     assert.match(wrong.explain, /fraction/);
   });
 
+  await test('themes: in every one, with every language colour, the text can be read on what it sits on', async () => {
+    const { THEMES, resolve } = await import('../web/src/themes.js');
+    const light = (hex) => {
+      const [r, g, b] = hex.match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const text = [['editor-fg', 'editor-bg'], ['panel-fg', 'panel-bg'], ['menu-fg', 'menu-bg'], ['menu-sel-fg', 'menu-sel-bg'], ['side-fg', 'side-bg'], ['side-sel-fg', 'side-sel-bg'],
+      ['tab-active-fg', 'tab-active-bg'], ['status-fg', 'status-bg'], ['mode-fg', 'mode-bg'], ['dialog-fg', 'dialog-bg'], ['button-fg', 'button-bg'], ['button-focus-fg', 'button-focus-bg'],
+      ['input-fg', 'input-bg'], ['term-fg', 'term-bg'], ['callout-fg', 'callout-bg'], ['callout-sw-fg', 'callout-sw-bg'], ['callout-warn-fg', 'callout-warn-bg'], ['code-fg', 'code-bg']];
+    const later = [...['keyword', 'type', 'string', 'number', 'comment', 'preproc', 'function', 'operator'].flatMap((k) => [[`syn-${k}`, 'editor-bg'], [`syn-${k}`, 'code-bg']]),
+      ['error', 'panel-bg'], ['warn', 'panel-bg'], ['ok', 'panel-bg'], ['link', 'panel-bg'], ['muted', 'panel-bg'], ['accent', 'panel-bg'], ['side-dir', 'side-bg'], ['tab-fg', 'tab-bg'],
+      ['dialog-title', 'dialog-bg'], ['diff-add-fg', 'diff-add-bg'], ['diff-del-fg', 'diff-del-bg'], ['callout-title', 'callout-bg'], ['editor-fg', 'selection'], ['fkey-num-fg', 'fkey-num-bg'],
+      ['on-bright', 'error'], ['on-bright', 'ok'], ['on-bright', 'warn']];
+    const bad = [];
+    for (const name of Object.keys(THEMES)) {
+      for (const palette of ['soft', 'vga']) for (const lang of [null, 'c', 'cpp', 'rust']) {
+        const t = resolve(name, palette, lang);
+        const strict = ['studio', 'classic', 'paper', 'monokai'].includes(name);
+        for (const [a, b] of [...text, ...(strict ? later : [])]) {
+          const c = contrast(t.vars[a], t.vars[b]);
+          if (c < (strict ? 4.5 : 3)) bad.push(`${name}/${palette}/${lang}: ${a} on ${b} ${c.toFixed(1)}`);
+        }
+        if (strict) t.ansi.forEach((x, i) => { if (![0, 8].includes(i) && contrast(x, t.vars['term-bg']) < 4.5) bad.push(`${name}: terminal colour ${i}`); });
+        if (t.era) assert.ok(contrast('#ffffff', t.vars['title-from']) >= 4.5, `${name}/${lang}: title bar`);
+      }
+    }
+    assert.deepStrictEqual([...new Set(bad)], []);
+  });
+
   await test('Russian: the trainer\'s data is well formed (stress on vowels), phonetic typing works, and the Russian-Path vault makes flashcards', async () => {
     const ru = await import('../web/src/russian-data.js');
     assert.strictEqual(ru.ALPHABET.length, 33);

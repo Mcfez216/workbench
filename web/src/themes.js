@@ -31,9 +31,9 @@ export const PALETTES = { soft: 'Soft (easy on an LCD)', vga: 'Authentic VGA' };
 // "Colour by language" (Settings → Look, off unless you turn it on): the
 // theme's main colour follows the language switch. C is a lighter blue,
 // C++ the theme's own dark blue, Rust a burnt orange. In the retro looks
-// the palette's blues are swapped, so the whole screen changes; in Modern
-// and Calm the accents do (tabs, titles, the mode badge, focused buttons).
-// Amber CRT is one colour by design and stays amber. Text stays at the same
+// the palette's blues are swapped, so the whole screen changes; in the
+// others the accents do (tabs, titles, the mode badge, focused buttons).
+// The CRTs are one colour by design and stay that way. Text stays at the same
 // contrast: the new backgrounds are as dark as the blue they replace.
 export const LANG_COLOURS = {
   soft: {
@@ -46,15 +46,21 @@ export const LANG_COLOURS = {
   },
   modern: { c: '#7dcfff', cpp: '#7aa2f7', rust: '#ff9e64' },
   calm: { c: '#9cc3dc', cpp: '#8fa8c4', rust: '#d49a6e' },
+  studio: { c: '#1a6fb5', cpp: '#0a3f96', rust: '#a3440c' },
+  classic: { c: '#1a6fb5', cpp: '#000080', rust: '#9a4410' },
+  paper: { c: '#1769aa', cpp: '#2a4b8d', rust: '#a8480f' },
+  monokai: { c: '#8ce0f5', cpp: '#66b2ff', rust: '#fd971f' },
 };
 function accentVars(base, colour, darkText) {
   return { ...base, accent: colour, 'menu-hot': colour, 'panel-title': colour, 'side-dir': colour, 'tab-border': colour,
     'mode-bg': colour, 'mode-fg': darkText, 'button-focus-bg': colour, 'button-focus-fg': darkText, 'dialog-title': colour,
-    'callout-title': colour, 'syn-heading': colour, 'gutter-active': colour };
+    'callout-title': colour, 'syn-heading': colour, 'gutter-active': colour,
+    // a title bar takes the colour itself; headings on grey stay readable
+    ...(base['title-from'] ? { 'title-from': colour, 'dialog-title': base['dialog-title'] } : {}) };
 }
 function byLanguage(t, name, palette, lang) {
-  if (!lang || lang === 'cpp' && name !== 'modern' && name !== 'calm') return t;
-  if (name === 'modern' || name === 'calm') {
+  if (!lang || lang === 'cpp' && t.retro) return t;
+  if (!t.retro) {
     const colour = LANG_COLOURS[name][lang];
     return colour ? { ...t, vars: accentVars(t.vars, colour, t.vars['editor-bg']) } : t;
   }
@@ -163,13 +169,17 @@ const RETRO = {
   },
 };
 
-// A monochrome amber monitor, like a Hercules card on a phosphor screen.
-// Dark and low-glare by nature, so it has one palette.
+// Monochrome monitors, like a Hercules card on a phosphor screen: amber, and
+// green (P1). Dark and low-glare by nature, so each has one palette.
 const AMBER = {
   bg: '#15100a', hi: '#f2b65a', fg: '#e0a54c', mid: '#b98536', lo: '#7a5826', dim: '#3a2a14', line: '#21180d', deep: '#0e0a05',
 };
-function amberVars() {
-  const A = AMBER;
+const GREEN = {
+  bg: '#0a130c', hi: '#7df09a', fg: '#5fd07c', mid: '#46a560', lo: '#358049', dim: '#173a20', line: '#102016', deep: '#050a06',
+};
+const greenVars = () => ({ ...crtVars(GREEN), 'menu-hot': '#063d12', 'match-bg': '#1d4a29', 'diff-add-bg': '#0f2615',
+  'dialog-bg': '#0f1d13', 'callout-bg': '#0f1d13', 'callout-sw-bg': '#0d2418', ok: '#a8f0b8', 'callout-sw-title': '#a8f0b8' });
+function crtVars(A) {
   return {
     bg: A.bg, fg: A.fg, muted: A.lo, accent: A.hi, link: A.hi, error: '#ff7b5c', warn: '#f5cf6b', ok: '#c9d36a', info: A.hi,
     desk: A.deep,
@@ -227,6 +237,102 @@ const MODERN = {
   radius: '6px', 'frame-width': '1px', 'scroll-thumb': '#3b4261', 'scroll-track': '#16161e',
 };
 
+// The themes that aren't DOS and came later are described by their parts
+// (desk, bars, lists, page, code colours); this spells out the variables.
+function fromParts(T) {
+  const { code: c } = T;
+  return {
+    ...MODERN,
+    bg: T.page, fg: T.text, muted: T.dim, accent: T.accent, link: T.link, error: T.red, warn: T.amber, ok: T.green, info: T.link, desk: T.desk,
+    'on-bright': T.light ? '#ffffff' : '#000000',
+    'menu-bg': T.bar, 'menu-fg': T.barText, 'menu-hot': T.barText, 'menu-sel-bg': T.sel, 'menu-sel-fg': T.selText, 'menu-disabled': T.faint,
+    'panel-bg': T.page, 'panel-fg': T.text, 'panel-title': T.accent, 'panel-border': T.line,
+    'side-bg': T.side, 'side-fg': T.text, 'side-sel-bg': T.pick, 'side-sel-fg': T.pickText, 'side-hover-bg': T.hover, 'side-dir': T.accent, 'side-head': T.dim, 'side-border': T.line,
+    'tab-bg': T.bar, 'tab-fg': T.barText, 'tab-active-bg': T.page, 'tab-active-fg': T.text, 'tab-border': T.accent,
+    'editor-bg': T.page, 'editor-fg': T.text, 'gutter-bg': T.gutter || T.page, 'gutter-fg': T.gutterText, 'gutter-active': T.text,
+    cursor: T.text, selection: T.selection, 'active-line': T.activeLine, ruler: T.line, 'ws-bad': T.badSpace, 'match-bg': T.match, 'bracket-bg': T.bracket,
+    'syn-keyword': c.keyword, 'syn-type': c.type, 'syn-string': c.string, 'syn-number': c.number, 'syn-comment': c.comment,
+    'syn-preproc': c.preproc, 'syn-function': c.fn, 'syn-variable': T.text, 'syn-operator': c.operator, 'syn-punct': T.text,
+    'syn-constant': c.number, 'syn-heading': T.accent, 'syn-link': T.link,
+    'diff-add-fg': T.addText || T.green, 'diff-add-bg': T.add, 'diff-del-fg': T.delText || T.red, 'diff-del-bg': T.del,
+    'diff-hunk-fg': T.barText, 'diff-hunk-bg': T.bar, 'diff-meta': T.amber, 'diff-ctx': T.text,
+    'status-bg': T.bar, 'status-fg': T.barText, 'mode-bg': T.accent, 'mode-fg': T.onAccent,
+    'fkey-num-bg': T.bar, 'fkey-num-fg': T.barDim, 'fkey-label-bg': T.bar, 'fkey-label-fg': T.barText,
+    'dialog-bg': T.box, 'dialog-fg': T.barText, 'dialog-title': T.accent, 'bevel-light': T.lineLight || T.line, 'bevel-dark': T.lineDark || T.line, shadow: T.light ? 'rgba(0,0,0,0.25)' : 'rgba(0,0,0,0.5)',
+    'button-bg': T.button, 'button-fg': T.barText, 'button-focus-bg': T.accent, 'button-focus-fg': T.onAccent,
+    'input-bg': T.field, 'input-fg': T.text, 'input-border': T.lineDark || T.line,
+    'term-bg': T.page, 'term-fg': T.text,
+    'quote-1': T.link, 'quote-2': T.green, 'quote-3': T.amber,
+    'callout-bg': T.note, 'callout-fg': T.text, 'callout-title': T.accent,
+    'callout-sw-bg': T.add, 'callout-sw-fg': T.text, 'callout-sw-title': T.addText || T.green,
+    'callout-warn-bg': T.del, 'callout-warn-fg': T.text, 'callout-warn-title': T.delText || T.red,
+    'code-bg': T.codeBg, 'code-fg': T.text, 'inline-code': c.string,
+    radius: T.radius, 'scroll-thumb': T.thumb, 'scroll-track': T.track,
+    ...(T.title ? { 'title-from': T.title[0], 'title-to': T.title[1], 'bar-from': T.barFrom || T.bar, 'bar-to': T.barTo || T.bar, 'hover-line': T.hoverLine || T.line } : {}),
+  };
+}
+// a terminal on a light page: white and yellow have to be darker to be read
+const LIGHT_ANSI = ['#000000', '#b01818', '#0b6e1c', '#7a5a00', '#0a3fb0', '#8a1a8a', '#0a6a7a', '#5a5a5a',
+  '#666666', '#c42222', '#127a26', '#856200', '#1f56d0', '#a02aa0', '#0f7686', '#303030'];
+const LATER = {
+  // The Windows XP years: beige and blue, gradients on the bars, a white
+  // editor with blue keywords, green comments and dark red strings
+  studio: {
+    parts: {
+      light: true, page: '#ffffff', text: '#1a1a1a', dim: '#5f5d52', faint: '#8a8778', accent: '#0a3f96', onAccent: '#ffffff', link: '#0a50b8',
+      red: '#b01818', amber: '#7d5800', green: '#0b6e1c', desk: '#8f9db8',
+      bar: '#ece9d8', barText: '#1a1a1a', barDim: '#5f5d52', barFrom: '#fbfaf5', barTo: '#d9d5bf',
+      sel: '#c1d2ee', selText: '#101010', hoverLine: '#316ac5', side: '#ffffff', pick: '#316ac5', pickText: '#ffffff', hover: '#e3ebf9',
+      line: '#aca899', lineLight: '#ffffff', lineDark: '#7f9db9', gutter: '#f5f4ec', gutterText: '#6d7f92',
+      selection: '#b5cdf0', activeLine: '#f3f6fc', badSpace: '#f6c9c9', match: '#d5e2b8', bracket: '#c9d8f0',
+      add: '#e2f3df', del: '#fbe3e1', note: '#eef3fb', box: '#ece9d8', button: '#f6f5ef', field: '#ffffff', codeBg: '#f7f6f0',
+      radius: '3px', thumb: '#b9c9ea', track: '#f1f0ea', title: ['#0a3f96', '#5b8fe0'],
+      code: { keyword: '#0000ff', type: '#1f6f86', string: '#a31515', number: '#6f008a', comment: '#007000', preproc: '#0000ff', fn: '#1a1a1a', operator: '#1a1a1a' },
+    },
+    nicks: ['#0a3f96', '#0b6e1c', '#a31515', '#6f008a', '#7d5800', '#1f6f86', '#b0306a', '#4a4a4a'],
+  },
+  // The late 90s: grey, raised and sunken edges, navy title bars, teal desktop
+  classic: {
+    parts: {
+      light: true, page: '#ffffff', text: '#000000', dim: '#505050', faint: '#808080', accent: '#000080', onAccent: '#ffffff', link: '#0000c0',
+      red: '#a00000', amber: '#6e5000', green: '#006000', desk: '#008080',
+      bar: '#c0c0c0', barText: '#000000', barDim: '#404040',
+      sel: '#000080', selText: '#ffffff', side: '#ffffff', pick: '#000080', pickText: '#ffffff', hover: '#e0e0e0',
+      line: '#808080', lineLight: '#ffffff', lineDark: '#808080', gutter: '#c0c0c0', gutterText: '#404040',
+      selection: '#b8b8e8', activeLine: '#f4f4f4', badSpace: '#ffc8c8', match: '#ffffa0', bracket: '#c8d8c8',
+      add: '#ddf2dd', del: '#fbe0e0', note: '#f0f0f0', box: '#c0c0c0', button: '#c0c0c0', field: '#ffffff', codeBg: '#f0f0f0',
+      radius: '0px', thumb: '#c0c0c0', track: '#e4e4e4', title: ['#000080', '#1084d0'],
+      code: { keyword: '#0000ff', type: '#0000ff', string: '#800000', number: '#800080', comment: '#007000', preproc: '#0000ff', fn: '#000000', operator: '#000000' },
+    },
+    nicks: ['#000080', '#006000', '#a00000', '#800080', '#6e5000', '#006868', '#a02060', '#404040'],
+  },
+  paper: {
+    parts: {
+      light: true, page: '#fbf9f4', text: '#2b2a27', dim: '#66625a', faint: '#98938a', accent: '#2a4b8d', onAccent: '#ffffff', link: '#1c5f94',
+      red: '#a8322c', amber: '#7a5600', green: '#35691f', desk: '#efebe2',
+      bar: '#efebe2', barText: '#3a3833', barDim: '#66625a', sel: '#d9e2f1', selText: '#1f2b45', side: '#f5f2ea', pick: '#d9e2f1', pickText: '#1f2b45', hover: '#ebe6da',
+      line: '#d8d2c4', gutterText: '#8a857a', selection: '#cfdcf2', activeLine: '#f3efe6', badSpace: '#f2cfc9', match: '#ecdfae', bracket: '#d5dfcf',
+      add: '#e4efdc', del: '#f7e1dc', note: '#f1eee4', box: '#fbf9f4', button: '#ebe6da', field: '#ffffff', codeBg: '#f3efe6',
+      radius: '6px', thumb: '#cfc8b8', track: '#f5f2ea',
+      code: { keyword: '#7a3e9d', type: '#1f6b75', string: '#35691f', number: '#9c4a10', comment: '#6d695f', preproc: '#1c5f94', fn: '#2a4b8d', operator: '#2b2a27' },
+    },
+    nicks: ['#2a4b8d', '#35691f', '#a8322c', '#7a3e9d', '#7a5600', '#1f6b75', '#9c4a10', '#66625a'],
+  },
+  monokai: {
+    parts: {
+      page: '#272822', text: '#f8f8f2', dim: '#a19d86', faint: '#6b6857', accent: '#66d9ef', onAccent: '#1e1f1c', link: '#66d9ef',
+      red: '#ff6d9c', amber: '#e6db74', green: '#a6e22e', desk: '#1e1f1c',
+      bar: '#1e1f1c', barText: '#d6d5cb', barDim: '#a19d86', sel: '#49483e', selText: '#f8f8f2', side: '#21221d', pick: '#49483e', pickText: '#f8f8f2', hover: '#33342c',
+      line: '#3e3f36', gutterText: '#7c7965', selection: '#49483e', activeLine: '#2f3029', badSpace: '#5c2438', match: '#5a5636', bracket: '#4d5a3a',
+      add: '#2c3a1c', del: '#43222e', note: '#2f3029', box: '#2f3029', button: '#3e3f36', field: '#1e1f1c', codeBg: '#1e1f1c',
+      radius: '5px', thumb: '#49483e', track: '#1e1f1c',
+      code: { keyword: '#ff5c96', type: '#66d9ef', string: '#e6db74', number: '#b795ff', comment: '#a19d86', preproc: '#ff5c96', fn: '#a6e22e', operator: '#ff5c96' },
+    },
+    nicks: ['#66d9ef', '#a6e22e', '#e6db74', '#ff6d9c', '#b795ff', '#fd971f', '#a19d86', '#f8f8f2'],
+    ansi: ['#1e1f1c', '#ff5c96', '#a6e22e', '#e6db74', '#66b2ff', '#b795ff', '#66d9ef', '#d6d5cb', '#7c7965', '#ff6d9c', '#b9ee4c', '#f0e68c', '#8cc6ff', '#cbb0ff', '#8ce6f7', '#f8f8f2'],
+  },
+};
+
 // The theme list everyone else reads. Retro entries are filled in for the
 // palette in use by applyTheme(); the label and flags never change.
 export const THEMES = {
@@ -236,9 +342,15 @@ export const THEMES = {
   amber: { label: 'Amber CRT', retro: true, frame: 'double', cursorStyle: 'underline', fixedPalette: true },
   modern: { label: 'Modern (Vim-style)', retro: false, frame: 'solid', cursorStyle: 'block' },
   calm: { label: 'Calm (low contrast)', retro: false, frame: 'solid', cursorStyle: 'block' },
+  studio: { label: 'Studio 2005', retro: false, light: true, era: 'studio', frame: 'solid', cursorStyle: 'bar' },
+  classic: { label: 'Classic 98', retro: false, light: true, era: 'classic', frame: 'solid', cursorStyle: 'bar' },
+  paper: { label: 'Paper (light)', retro: false, light: true, frame: 'solid', cursorStyle: 'bar' },
+  monokai: { label: 'Monokai', retro: false, frame: 'solid', cursorStyle: 'bar' },
+  green: { label: 'Green CRT', retro: true, frame: 'double', cursorStyle: 'underline', fixedPalette: true },
 };
 
-function resolve(name, palette, lang = null) {
+// every colour of a theme (exported for the tests, which check they can be read)
+export function resolve(name, palette, lang = null) {
   return byLanguage(resolveBase(name, palette, lang), name, palette, lang);
 }
 function resolveBase(name, palette, lang) {
@@ -279,9 +391,19 @@ function resolveBase(name, palette, lang) {
       ansi: [C.bg2, C.rose, C.green, C.amber, C.blue, C.violet, C.teal, C.fg, C.faint, C.rose, C.green, C.amber, C.blue, C.violet, C.teal, '#e2ddd3'],
       selection: { bg: '#3d4450' } };
   }
+  if (LATER[name]) {
+    const L = LATER[name];
+    return { ...t, vars: fromParts(L.parts), nicks: L.nicks, ansi: L.ansi || LIGHT_ANSI, selection: { bg: L.parts.selection } };
+  }
+  if (name === 'green') {
+    const A = GREEN;
+    return { ...t, vars: greenVars(), nicks: [A.hi, A.fg, A.mid, '#c5f06b', '#ff9b7c', '#a8f0b8', A.lo, '#9ad8c0'],
+      ansi: [A.deep, '#e07a5f', A.mid, '#a9b250', A.lo, '#6fae9a', '#5fc0a0', A.fg, A.dim, '#ff9b7c', A.hi, '#d3e37a', A.mid, '#93d3bd', '#8cf0cc', '#c8f7d4'],
+      selection: { bg: A.mid, fg: A.deep } };
+  }
   if (name === 'amber') {
     const A = AMBER;
-    return { ...t, vars: amberVars(), nicks: [A.hi, A.fg, A.mid, '#f5cf6b', '#ff7b5c', '#c9d36a', A.lo, '#d8b27a'],
+    return { ...t, vars: crtVars(A), nicks: [A.hi, A.fg, A.mid, '#f5cf6b', '#ff7b5c', '#c9d36a', A.lo, '#d8b27a'],
       ansi: [A.deep, '#d9603f', '#a9b250', A.mid, A.lo, '#c2794a', '#c9a35a', A.fg, A.dim, '#ff7b5c', '#c9d36a', '#f5cf6b', A.mid, '#e09366', A.hi, '#f7d9a0'],
       selection: { bg: A.mid, fg: A.deep } };
   }
@@ -302,6 +424,7 @@ export function applyTheme(name, fontSize = 16, lookOpts) {
   lastSize = fontSize;
   const t = resolved = resolve(current, look.palette, look.langColours ? themeLang : null);
   const root = document.documentElement;
+  root.style.setProperty('--on-bright', '#000000');
   for (const [k, v] of Object.entries(t.vars)) root.style.setProperty(`--${k}`, v);
   t.nicks.forEach((c, i) => root.style.setProperty(`--nick-${i}`, c));
   const pixel = t.retro && look.retroFont !== 'modern';
@@ -314,7 +437,8 @@ export function applyTheme(name, fontSize = 16, lookOpts) {
   root.dataset.pixel = pixel ? 'yes' : 'no';
   root.dataset.palette = t.retro && !t.fixedPalette ? look.palette : 'own';
   root.dataset.langColours = look.langColours && !t.fixedPalette ? themeLang : 'off';
-  root.style.colorScheme = 'dark';
+  root.dataset.era = t.era || 'none';
+  root.style.colorScheme = t.light ? 'light' : 'dark';
   for (const fn of watchers) fn(current, t);
 }
 

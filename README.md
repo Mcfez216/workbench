@@ -16,8 +16,8 @@ switch. A `.rs` file is always Rust: see [Rust](#rust).
 **Colour by language** (Settings → Look, or Options → Colour by language; off
 unless you turn it on): the theme's main colour follows the switch. C is a
 lighter blue, C++ the theme's own dark blue, Rust a burnt orange, so you can
-tell at a glance which one you're in. It works in every theme except Amber
-CRT, which is one colour on purpose. Pair it with **Follow the file**
+tell at a glance which one you're in. It works in every theme except the
+CRTs, which are one colour on purpose. Pair it with **Follow the file**
 (Settings → Language, or Options → Language): the switch then follows the tab
 in front, so a `.rs` file turns the screen orange and a `.c` file light blue.
 
@@ -69,8 +69,15 @@ everything when you update. MHDE and the Kernel Path Workbench install side by s
 | **Mail** | Tools → Mail (Ctrl+Shift+M). The NeoMutt-style Gmail reader from the Kernel Path Workbench. |
 | **Music** | Tools → Music. YouTube Music's own player in its own window. |
 
-Five looks, from **Options → Theme** or Ctrl+Shift+Y: **Blue installer**,
-**Turbo C++**, **Norton Commander**, **Amber CRT** and **Modern**. The retro
+Eleven looks, from **Options → Theme** or Ctrl+Shift+Y:
+
+- **DOS:** Blue installer, Turbo C++, Norton Commander, Amber CRT, Green CRT.
+- **The Windows years:** **Studio 2005**, a mid-2000s IDE (beige and blue bars, a
+  white editor, blue keywords and green comments), and **Classic 98** (grey,
+  raised buttons, navy title bars).
+- **Modern:** Modern, Calm and Monokai are dark; Paper is light.
+
+The DOS
 ones keep the DOS frames, title-in-the-border dialogs and drop shadows, but
 use **soft colours** by default: the same hues with the brightness and
 saturation down (a deep navy instead of full #0000AA blue, amber instead of

@@ -204,7 +204,7 @@ function appCommands() {
     const on = !(cfg.look || {}).langColours;
     cfg = await saveCfg({ look: { ...cfg.look, langColours: on } });
     setTheme(themeName());
-    toast(on ? (themeName() === 'amber' ? 'Colour by language: on (Amber CRT stays amber; other themes follow the language)' : 'Colour by language: on. C is light blue, C++ dark blue, Rust orange.') : 'Colour by language: off', 'ok', 4000);
+    toast(on ? (THEMES[themeName()].fixedPalette ? 'Colour by language: on (the CRTs stay one colour; other themes follow the language)' : 'Colour by language: on. C is light blue, C++ dark blue, Rust orange.') : 'Colour by language: off', 'ok', 4000);
   });
   command('look.font', 'Retro font', [], async (f) => {
     cfg = await saveCfg({ look: { ...cfg.look, retroFont: f } });
