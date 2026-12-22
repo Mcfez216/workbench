@@ -21,4 +21,6 @@ wry = { version = "0.58", features = ["devtools"] }
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
-strip = true
+# Stripped, it crashes as it starts on Windows (0xC0000005) when Rust's own
+# GNU linker made it, which is what the installer uses
+strip = "none"
