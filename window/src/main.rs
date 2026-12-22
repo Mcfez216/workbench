@@ -366,25 +366,22 @@ fn data_dir() -> PathBuf {
     base.unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".local").join("share")).join("cpp-path-workbench")
 }
 
-/// `mhde [--root DIR] [--node PROGRAM]`
+/// `mhde [--root DIR]`
 fn parts(data: &Path) -> Result<Parts, String> {
-    let (mut root, mut node) = (None, None);
+    let mut root = None;
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--root") => root = args.next().map(PathBuf::from),
-            Some("--node") => node = args.next().map(PathBuf::from),
-            _ => return Err(format!("Unknown option {}\nusage: mhde [--root DIR] [--node PROGRAM]", arg.display())),
+            _ => return Err(format!("Unknown option {}\nusage: mhde [--root DIR]", arg.display())),
         }
     }
     // window/target/release/mhde: the app is a few folders up
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let found = || exe.ancestors().find(|d| d.join("server").join("bridge.js").is_file()).map(PathBuf::from);
+    let found = || exe.ancestors().find(|d| d.join("web").join("index.html").is_file()).map(PathBuf::from);
     let root = root.or_else(found).ok_or("Can't find the app's folder: use --root")?;
     let root = std::path::absolute(root).map_err(|e| e.to_string())?;
-    // the Windows installer's own Node.js: ...\CppPathWorkbenchNative\{app,tools\node}
-    let installed = root.parent().map(|d| d.join("tools").join("node").join("node.exe")).filter(|p| p.is_file());
-    Ok(Parts { root, node: node.or(installed).unwrap_or("node".into()), log: data.join("backend.log") })
+    Ok(Parts { root, log: data.join("backend.log") })
 }
 
 /// One window at a time: the first holds a lock, and listens on a port that the

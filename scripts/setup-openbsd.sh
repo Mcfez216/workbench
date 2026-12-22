@@ -38,16 +38,16 @@ fi
 echo "OpenBSD $(uname -r) on $(uname -m)"
 
 # Required: the app can't start or build without these
-NEED="node git cmake ninja gdb python%3 chromium"
+NEED="node rust git cmake ninja gdb python%3 chromium"
 # Wanted: the app works without them, with that feature switched off
-WANT="clang-tools-extra cppcheck ripgrep rust rust-clippy rust-rustfmt rust-analyzer"
+WANT="clang-tools-extra cppcheck ripgrep rust-clippy rust-rustfmt rust-analyzer"
 [ "$(uname -m)" = amd64 ] && WANT="$WANT valgrind"
 
 say "Packages: $NEED (and if they're there: $WANT)"
 if [ $DRY = 1 ]; then
 	echo "doas pkg_add $NEED"
 	for p in $WANT; do echo "doas pkg_add $p"; done
-	echo "npm install && node scripts/build-web.js"
+	echo "npm install && node scripts/build-web.js && node scripts/rust.js build"
 	echo "a launcher in ~/.local/share/applications"
 	exit 0
 fi
@@ -65,11 +65,15 @@ cd "$DIR"
 npm install --no-audit --no-fund
 node scripts/build-web.js
 
+say "Compiling the app, in Rust (a few minutes the first time)"
+# (3: only its own window is missing, which OpenBSD doesn't have; it's Chromium's)
+node scripts/rust.js build || [ $? = 3 ]
+
 say "Checking the tools"
 for t in c++ cc egdb cmake ninja clangd clang-tidy cppcheck python3 chrome rustc cargo; do
 	if command -v "$t" >/dev/null 2>&1; then printf '  ok       %s\n' "$t"; else printf '  missing  %s\n' "$t"; fi
 done
-node scripts/app-window.js --check || true
+backend/target/release/mhde-backend --window --check || true
 
 say "A launcher in your desktop's menu"
 sh scripts/install-desktop.sh || warn "No launcher made; start it with: cd $DIR && npm start"

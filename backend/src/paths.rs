@@ -1,5 +1,4 @@
-//! Where things are, and the differences between systems. The same rules as
-//! server/config.js and server/platform.js.
+//! Where things are, and the differences between systems.
 
 use std::path::{Component, Path, PathBuf};
 

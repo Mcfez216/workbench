@@ -1,4 +1,4 @@
-// Coverage (server/coverage.js): which lines ran. In a CMake project, what
+// Coverage (backend/src/learn/coverage.rs): which lines ran. In a CMake project, what
 // your tests reach (a separate build-coverage/ folder); for a lone file,
 // one run of the program. The Coverage panel lists the files, least covered
 // first; the editor marks each line (green: ran, with how often; red: never).

@@ -1,6 +1,5 @@
 //! Which system this is, and what follows from it: where programs are, how to
-//! install the missing ones, whether this is WSL. The same rules as
-//! server/platform.js and server/distro.js.
+//! install the missing ones, whether this is WSL.
 //!
 //! `WORKBENCH_PLATFORM=openbsd` (or `win32`) pretends, and so do
 //! `WORKBENCH_DISTRO` and `WORKBENCH_WSL`: for the tests.

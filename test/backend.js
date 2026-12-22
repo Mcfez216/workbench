@@ -7,7 +7,13 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const WebSocket = require('ws');
-const { connect } = require('./client');
+const { spawnSync } = require('child_process');
+const { connect, inAnotherWorld } = require('./client');
+const { ROOT, backend } = require('../scripts/rust');
+
+const which = (cmd) => process.env.PATH.split(':').some((d) => d && fs.existsSync(path.join(d, cmd)));
+// what there is to learn, answers and all: TOML, which Python can read
+const learn = (file) => JSON.parse(spawnSync('python3', ['-c', 'import json, sys, tomllib; json.dump(tomllib.load(open(sys.argv[1], "rb")), sys.stdout)', path.join(ROOT, 'backend', 'learn', file)], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout);
 
 const HOME = process.env.HOME;
 const PROJ = path.join(HOME, 'cpp-path');
@@ -90,13 +96,6 @@ async function test(name, fn) {
   });
 
   if (process.platform !== 'win32') await test('terminal: closing one the moment it opens never hangs up the app itself', async () => {
-    // each opener has a process group of its own, as the app does; before the
-    // fix the hang-up reached that group about half the time
-    const { spawn } = require('child_process');
-    const opener = `const p = require('child_process').spawn('python3', [${JSON.stringify(path.join(__dirname, '..', 'server', 'pty_helper.py'))}, '/', '/bin/sh', '-c', 'sleep 5'], { stdio: ['pipe', 'ignore', 'ignore'] }); p.stdin.end(); p.on('close', () => process.exit(0));`;
-    const ends = await Promise.all(Array.from({ length: 12 }, () => new Promise((r) => spawn(process.execPath, ['-e', opener], { detached: true, stdio: 'ignore' }).on('close', (code, signal) => r(signal || code)))));
-    assert.deepStrictEqual(ends, ends.map(() => 0));
-    // and through whichever backend this is
     const ids = await Promise.all(Array.from({ length: 20 }, async () => {
       const t = await call('pty.open', { cwd: PROJ, argv: ['/bin/sh', '-c', 'sleep 5'] });
       assert.strictEqual(await call('pty.close', { id: t.id }), true);
@@ -117,43 +116,6 @@ async function test(name, fn) {
     const left = require('child_process').spawnSync('pgrep', ['-f', path.join(HOME, '.local', 'share', 'cpp-path-workbench', 'cp-bin', 'forks')], { encoding: 'utf8' }).stdout;
     assert.strictEqual(left, '', 'nothing left running');
     assert.strictEqual(await call('build.cancel', { runId: 'nothing' }), false);
-  });
-
-  await test('parse: g++ and clang template errors point at your line; ld, CMake, Catch2, UBSan, Watcom too', async () => {
-    const { OutputParser, catchSummary, ctestLine } = require('../server/parse');
-    const run = (text, cwd = '/w') => { const p = new OutputParser(cwd); for (const l of text.split('\n')) p.line(l); return p.problems; };
-    let p = run([
-      "/usr/include/c++/13/bits/stl_function.h: In instantiation of 'constexpr bool std::less<_Tp>::operator()':",
-      "/usr/include/c++/13/bits/stl_map.h:531:32:   required from 'std::map<K, int>::operator[]'",
-      't.cpp:6:11:   required from here',
-      "/usr/include/c++/13/bits/stl_function.h:408:20: error: no match for 'operator<' (operand types are 'const K' and 'const K')",
-      "/usr/include/c++/13/bits/stl_iterator.h:583:5: note: candidate: 'template<...>'",
-    ].join('\n'));
-    assert.strictEqual(p.length, 1);
-    assert.deepStrictEqual([p[0].file, p[0].line, p[0].col], ['/w/t.cpp', 6, 11]);
-    assert.match(p[0].notes[0].message, /inside the library: stl_function\.h:408/);
-    p = run([
-      "/usr/include/c++/v1/__functional/operations.h:372:16: error: invalid operands to binary expression ('const K' and 'const K')",
-      "/usr/include/c++/v1/map:1100:5: note: in instantiation of member function 'std::less<K>::operator()' requested here",
-      "/w/t.cpp:6:5: note: in instantiation of member function 'std::map<K, int>::operator[]' requested here",
-    ].join('\n'));
-    assert.deepStrictEqual([p[0].file, p[0].line], ['/w/t.cpp', 6]);
-    p = run("/usr/bin/ld: CMakeFiles/ex.dir/main.cpp.o: in function `main':\n/w/main.cpp:7:(.text+0x1a): undefined reference to `calc::add(int, int)'\ncollect2: error: ld returned 1 exit status");
-    assert.deepStrictEqual([p.length, p[0].file, p[0].line, p[0].source], [1, '/w/main.cpp', 7, 'ld']);
-    p = run('CMake Error at src/CMakeLists.txt:3 (add_library):\n  Cannot find source file:\n\n    nope.cpp\n\n');
-    assert.deepStrictEqual([p[0].file, p[0].line, p[0].severity], ['/w/src/CMakeLists.txt', 3, 'error']);
-    assert.match(p[0].message, /add_library: Cannot find source file:/);
-    p = run('/w/tests/T.cpp:14: FAILED:\n  REQUIRE( splitWords("a b").size() == 2 )\nwith expansion:\n  0 == 2\n\n');
-    assert.deepStrictEqual([p[0].file, p[0].line], ['/w/tests/T.cpp', 14]);
-    assert.match(p[0].message, /REQUIRE\( splitWords\("a b"\)\.size\(\) == 2 \) → 0 == 2/);
-    p = run('/w/s.cpp:6:9: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type \'int\'');
-    assert.deepStrictEqual([p[0].line, p[0].col, p[0].runtime], [6, 9, true]);
-    p = run('hello.cpp(12): Error! E029: col(5) symbol \'x\' has not been declared', '/w/dos');
-    assert.deepStrictEqual([p[0].file, p[0].line, p[0].col, p[0].source], ['/w/dos/hello.cpp', 12, 5, 'watcom']);
-    assert.deepStrictEqual(catchSummary('test cases: 7 | 2 passed | 5 failed'), { total: 7, passed: 2, failed: 5 });
-    assert.deepStrictEqual(catchSummary('All tests passed (12 assertions in 5 test cases)'), { total: 5, passed: 5, failed: 0 });
-    assert.strictEqual(ctestLine('  3/60 Test  #3: splitWords handles spaces .......***Failed    0.02 sec').status, 'failed');
-    assert.strictEqual(ctestLine(' 12/60 Test #12: FixedStack push and pop ..........   Passed    0.01 sec').name, 'FixedStack push and pop');
   });
 
   await test('cmake: the project root, first build configures, the File API lists every target', async () => {
@@ -464,38 +426,32 @@ async function test(name, fn) {
     const v = path.join(HOME, 'Documents', 'Obsidian', 'Programming', 'CPP-Path');
     fs.mkdirSync(v, { recursive: true });
     fs.writeFileSync(path.join(v, 'CPP Start Here.md'), '# CPP Start Here\n');
-    try { assert.strictEqual(require('../server/config').findVault(), v); }
-    finally { fs.rmSync(path.join(HOME, 'Documents'), { recursive: true }); }
+    const other = path.join(HOME, 'cfg-vault');      // settings of its own: the first start
+    try { assert.deepStrictEqual((await inAnotherWorld({ XDG_CONFIG_HOME: other, CPW_NO_BUNDLED_VAULTS: '1' }, (ask) => ask('config.get'))).vaults, [{ path: v, name: 'CPP-Path' }]); }
+    finally { fs.rmSync(other, { recursive: true, force: true }); fs.rmSync(path.join(HOME, 'Documents'), { recursive: true }); }
   });
 
   await test('distro: Ubuntu or Fedora, and the install line to match', async () => {
-    const d = require('../server/distro');
-    assert.strictEqual(d.familyOf({ ID: 'ubuntu', ID_LIKE: 'debian' }), 'debian');
-    assert.strictEqual(d.familyOf({ ID: 'linuxmint', ID_LIKE: 'ubuntu debian' }), 'debian');
-    assert.strictEqual(d.familyOf({ ID: 'fedora' }), 'fedora');
-    assert.strictEqual(d.familyOf({ ID: 'arch' }), 'other');
-    const info = await call('app.info');
-    assert.strictEqual(info.distro.family, d.FAMILY);
-    const r = await call('build.installLine', { tools: ['clangd', 'clang-tidy', 'g++', 'secret-tool'] });
-    if (d.FAMILY === 'debian') {
-      assert.strictEqual(r.line, 'sudo apt install clangd clang-tidy g++ libsecret-tools');
-      assert.strictEqual(d.installHint('dosbox-x'), 'sudo apt install dosbox-x');
-    }
-    if (d.FAMILY === 'fedora') assert.strictEqual(r.line, 'sudo dnf install clang-tools-extra gcc-c++ libsecret');
+    const as = (release) => { const f = path.join(HOME, 'os-release'); fs.writeFileSync(f, release); return { WORKBENCH_OS_RELEASE: f }; };
+    const ask = (release) => inAnotherWorld(as(release), async (ask) => [(await ask('app.info')).distro.family, (await ask('build.installLine', { tools: ['clangd', 'clang-tidy', 'g++', 'secret-tool'] })).line]);
+    assert.deepStrictEqual(await ask('NAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\n'), ['debian', 'sudo apt install clangd clang-tidy g++ libsecret-tools']);
+    assert.strictEqual((await ask('ID=linuxmint\nID_LIKE="ubuntu debian"\n'))[0], 'debian');
+    assert.deepStrictEqual(await ask('ID=fedora\n'), ['fedora', 'sudo dnf install clang-tools-extra gcc-c++ libsecret']);
+    assert.strictEqual((await ask('ID=arch\n'))[0], 'other');
   });
 
   await test('secrets: "no keyring running" is told apart from "nothing stored"', async () => {
     const bin = fs.mkdtempSync(path.join(HOME, 'nokeyring-'));
     fs.writeFileSync(path.join(bin, 'secret-tool'), '#!/bin/sh\necho "secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY" >&2\nexit 1\n', { mode: 0o755 });
-    const secrets = require('../server/secrets');
-    const saved = process.env.PATH;
-    process.env.PATH = `${bin}:${saved}`;
+    const env = { PATH: `${bin}:${process.env.PATH}` };
     try {
-      await assert.rejects(secrets.lookup('neomutt', 'josh@example.org'), /No keyring is answering.*Cannot autolaunch D-Bus/);
-      await assert.rejects(secrets.store('neomutt', 'josh@example.org', 'pw', 'x'), /No keyring is answering/);
-      fs.writeFileSync(path.join(bin, 'secret-tool'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-      assert.strictEqual(await secrets.lookup('neomutt', 'josh@example.org'), null, 'nothing stored is just null');
-    } finally { process.env.PATH = saved; fs.rmSync(bin, { recursive: true }); }
+      await inAnotherWorld(env, async (ask) => {
+        await assert.rejects(ask('mail.status'), /No keyring is answering.*Cannot autolaunch D-Bus/);
+        await assert.rejects(ask('mail.setPassword', { password: 'pw' }), /No keyring is answering/);
+        fs.writeFileSync(path.join(bin, 'secret-tool'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+        assert.strictEqual((await ask('mail.status')).hasPassword, false, 'nothing stored is just that');
+      });
+    } finally { fs.rmSync(bin, { recursive: true }); }
   });
 
   await test('config: finds a vault on the Windows side under WSL (Documents, OneDrive)', async () => {
@@ -504,12 +460,12 @@ async function test(name, fn) {
     fs.mkdirSync(path.join(users, 'Public', 'Documents'), { recursive: true });
     fs.mkdirSync(v, { recursive: true });
     fs.writeFileSync(path.join(v, 'CPP Start Here.md'), '# CPP Start Here\n');
-    process.env.WORKBENCH_WIN_USERS = users;
+    const home = path.join(HOME, 'nowhere');
+    fs.mkdirSync(home);
     try {
-      const d = require('../server/distro');
-      assert.deepStrictEqual(d.windowsHomes(), [path.join(users, 'josh')]);
-      assert.strictEqual(d.findFolderWith('CPP Start Here.md', { home: path.join(HOME, 'nowhere') }), v);
-    } finally { delete process.env.WORKBENCH_WIN_USERS; fs.rmSync(path.join(HOME, 'fake-c'), { recursive: true }); }
+      const set = await inAnotherWorld({ HOME: home, WORKBENCH_WIN_USERS: users }, (ask) => ask('config.get'));
+      assert.deepStrictEqual(set.vaults, [{ path: v, name: 'CPP-Path' }]);
+    } finally { for (const d of [home, path.join(HOME, 'fake-c')]) fs.rmSync(d, { recursive: true }); }
   });
 
   await test('config: an old single "vault" becomes the first of several, with the new defaults', async () => {
@@ -517,11 +473,12 @@ async function test(name, fn) {
     const dir = path.join(tmp, '.config', 'cpp-path-workbench');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ vault: '~/Old Vault', theme: 'turbo' }));
-    const script = `const c = require(${JSON.stringify(path.join(__dirname, '..', 'server', 'config.js'))});
-      const x = c.load(); const a = { vaults: x.vaults, vault: x.vault, language: x.language, look: x.look, cStd: x.build.cStd, theme: x.theme };
-      const y = c.save({ ...x, vaults: [] }); const b = { vaults: y.vaults, vault: y.vault };
-      const z = c.save({ ...x, vaults: [{ path: '/n/A' }, '/n/B', { path: '/n/A/' }, { path: ' ' }] }); console.log(JSON.stringify({ a, b, z: z.vaults }));`;
-    const out = JSON.parse(require('child_process').execFileSync(process.execPath, ['-e', script], { env: { ...process.env, HOME: tmp }, encoding: 'utf8' }));
+    const out = await inAnotherWorld({ HOME: tmp }, async (ask) => {
+      const x = await ask('config.get');
+      const y = await ask('config.save', { ...x, vaults: [] });
+      const z = await ask('config.save', { ...x, vaults: [{ path: '/n/A' }, '/n/B', { path: '/n/A/' }, { path: ' ' }] });
+      return { a: { vaults: x.vaults, vault: x.vault, language: x.language, look: x.look, cStd: x.build.cStd, theme: x.theme }, b: { vaults: y.vaults, vault: y.vault }, z: z.vaults };
+    });
     assert.deepStrictEqual(out.a.vaults, [{ path: '~/Old Vault', name: 'Old Vault' }]);
     assert.strictEqual(out.a.vault, '~/Old Vault');
     assert.deepStrictEqual([out.a.language, out.a.look.palette, out.a.look.retroFont, out.a.cStd, out.a.theme], ['cpp', 'soft', 'vga', 'c17', 'turbo']);
@@ -655,7 +612,7 @@ async function test(name, fn) {
   });
 
   await test('rust projects: R01-R05 from the vault, your stub fails, the solution passes, one test at a time, the notes are there', async () => {
-    if (!require('./../server/platform').which('cargo')) { console.log('        (skipped: no cargo)'); return; }
+    if (!which('cargo')) { console.log('        (skipped: no cargo)'); return; }
     const from = path.join(__dirname, '..', 'vaults', 'Rust-Path', '_code');
     const ws = path.join(HOME, 'rust-path');
     const cp = await call('files.copyDir', { from, to: ws });
@@ -739,7 +696,7 @@ async function test(name, fn) {
     assert.match(p.reason, /segmentation fault/);
     await call('dbg.stop', {});
     // Rust: rust-gdb shows a Vec's contents; a panic stops on your line
-    if (require('./../server/platform').which('rustc')) {
+    if (which('rustc')) {
       const rs = path.join(dir, 'prog.rs');
       fs.writeFileSync(rs, 'fn total(v: &[i32]) -> i32 {\n    let mut sum = 0;\n    for x in v {\n        sum += x;\n    }\n    sum\n}\n\nfn main() {\n    let v = vec![1, 2, 3];\n    let t = total(&v);\n    println!("{t}");\n    let empty: Vec<i32> = Vec::new();\n    println!("{}", empty[0]);\n}\n');
       await call('dbg.setBreakpoints', { file: rs, lines: [11] });
@@ -803,7 +760,7 @@ async function test(name, fn) {
     assert.strictEqual(a.milestone, 0);
     assert.match(a.results[0].fails[0].cmd, /^count -l/);
     // the finished version: milestone after milestone
-    fs.copyFileSync(path.join(__dirname, '..', 'server', 'tracks', 'count', 'solution.c'), o.main);
+    fs.copyFileSync(path.join(ROOT, 'backend', 'learn', 'tracks', 'count', 'solution.c'), o.main);
     let r;
     for (let i = 0; i < 5; i++) { r = await call('tracks.check', { id: 'count', lang: 'c' }); assert.strictEqual(r.passed, true, JSON.stringify(r.results).slice(0, 500)); assert.strictEqual(r.milestone, i); }
     assert.strictEqual(r.finished, true);
@@ -817,9 +774,9 @@ async function test(name, fn) {
     const bad = await call('tracks.check', { id: 'count', lang: 'c' });
     assert.strictEqual(bad.compiled, false);
     assert.ok(bad.problems.some((p) => p.severity === 'error'));
-    if (require('./../server/platform').which('cargo')) {
+    if (which('cargo')) {
       const ro = await call('tracks.open', { id: 'kv', lang: 'rust' });
-      fs.copyFileSync(path.join(__dirname, '..', 'server', 'tracks', 'kv', 'solution.rs'), ro.main);
+      fs.copyFileSync(path.join(ROOT, 'backend', 'learn', 'tracks', 'kv', 'solution.rs'), ro.main);
       const rr = await call('tracks.check', { id: 'kv', lang: 'rust' });
       assert.strictEqual(rr.passed, true, JSON.stringify(rr).slice(0, 500));
     }
@@ -939,7 +896,7 @@ async function test(name, fn) {
     const list = await call('drills.list');
     assert.ok(list.length >= 24 && list.some((d) => d.lang === 'c') && list.some((d) => d.lang === 'cpp'));
     assert.ok(!('answer' in list[0]), 'the answer isn\'t sent before you guess');
-    const data = require('../server/drill-data');
+    const data = learn('drills.toml').drill;
     for (const d of data) {
       const r = await call('drills.run', { id: d.id, guess: d.answer + '  \n' });
       assert.ok(r.ok, `${d.id} compiles`);
@@ -969,10 +926,9 @@ async function test(name, fn) {
   });
 
   await test('course vaults: copied to ~/Notes on the first start; new notes later, your edits never replaced', async () => {
-    const { execFileSync } = require('child_process');
     const home = fs.mkdtempSync(path.join(HOME, 'first-'));
-    const run = (code) => JSON.parse(execFileSync(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..'), env: { ...process.env, HOME: home, XDG_CONFIG_HOME: '', XDG_DATA_HOME: '' }, encoding: 'utf8' }));
-    const first = run(`const c = require('./server/config').load(); console.log(JSON.stringify(c.vaults))`);
+    const there = (fn) => inAnotherWorld({ HOME: home, XDG_CONFIG_HOME: '', XDG_DATA_HOME: '' }, fn);
+    const first = (await there((ask) => ask('config.get'))).vaults;
     assert.deepStrictEqual(first, [{ path: path.join(home, 'Notes', 'C-Path'), name: 'C-Path' }, { path: path.join(home, 'Notes', 'CPP-Path'), name: 'CPP-Path' }, { path: path.join(home, 'Notes', 'Russian-Path'), name: 'Russian-Path' }, { path: path.join(home, 'Notes', 'Rust-Path'), name: 'Rust-Path' }]);
     const cpp = path.join(home, 'Notes', 'CPP-Path');
     assert.ok(fs.existsSync(path.join(cpp, 'CPP Start Here.md')) && fs.existsSync(path.join(home, 'Notes', 'C-Path', 'C Start Here.md')));
@@ -983,7 +939,7 @@ async function test(name, fn) {
     fs.mkdirSync(path.join(cpp, 'Daily'));
     fs.writeFileSync(path.join(cpp, 'Daily', '2026-11-25.md'), '# today\n');
     fs.rmSync(path.join(cpp, 'Phase 3 - The Standard Library', '3.05 Ranges.md'));
-    const again = run(`const c = require('./server/config'); c.load(); console.log(JSON.stringify(c.installBundledVaults()))`);
+    const again = await there((ask) => ask('vaults.updateCourse'));
     assert.deepStrictEqual(again.find((g) => g.name === 'CPP-Path').copied, 1, 'only the missing note');
     assert.strictEqual(again.find((g) => g.name === 'C-Path').copied, 0);
     assert.strictEqual(fs.readFileSync(edited, 'utf8'), '# My log\n');
@@ -991,11 +947,13 @@ async function test(name, fn) {
     // removing every vault sticks; the app's own copy is never used as your vault
     fs.writeFileSync(path.join(home, '.config', 'cpp-path-workbench', 'config.json'), JSON.stringify({ vaults: [] }));
     fs.rmSync(path.join(home, 'Notes'), { recursive: true });
-    assert.deepStrictEqual(run(`console.log(JSON.stringify(require('./server/config').load().vaults))`), []);
+    assert.deepStrictEqual((await there((ask) => ask('config.get'))).vaults, []);
     assert.ok(!fs.existsSync(path.join(home, 'Notes')));
-    const inApp = run(`console.log(JSON.stringify(require('./server/distro').findFolderWith('CPP Start Here.md', { home: ${JSON.stringify(path.join(__dirname, '..'))}, accept: (d) => true })))`);
-    assert.match(inApp, /vaults[\\/]CPP-Path$/, 'it is there to find...');
-    assert.strictEqual(run(`console.log(JSON.stringify(require('./server/config').findVault()))`), null, '...but findVault skips the app\'s own copy');
+    // (looked for in the folder above the app, where its own copy is found first)
+    fs.rmSync(path.join(home, '.config'), { recursive: true });
+    fs.symlinkSync(ROOT, path.join(home, 'mhde'));
+    fs.mkdirSync(path.join(home, 'Documents'));
+    assert.ok((await there((ask) => ask('config.get'))).vaults.every((v) => v.path.startsWith(path.join(home, 'Notes'))), 'never the app\'s own copy');
     fs.rmSync(home, { recursive: true, force: true });
   });
 
@@ -1082,39 +1040,30 @@ async function test(name, fn) {
   });
 
   await test('openbsd: clang, egdb, UBSan in trap mode with the strict malloc, doas pkg_add hints', async () => {
-    const platform = require('../server/platform');
-    const asan = ['-Wall', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-omit-frame-pointer'];
-    assert.deepStrictEqual(platform.sanitizerFlags(asan, { platform: 'linux' }), asan, 'Linux: unchanged');
-    assert.deepStrictEqual(platform.sanitizerFlags(asan, { platform: 'openbsd' }), ['-Wall', '-g', '-fno-omit-frame-pointer', '-fsanitize=undefined', '-fsanitize-trap=undefined']);
-    assert.deepStrictEqual(platform.sanitizerFlags(['-O2'], { platform: 'openbsd' }), ['-O2']);
-    assert.throws(() => platform.sanitizerFlags(['-fsanitize=fuzzer,address'], { platform: 'openbsd' }), /libFuzzer isn't available on OpenBSD/);
-    assert.deepStrictEqual(platform.runEnv(asan, { platform: 'openbsd' }), { MALLOC_OPTIONS: 'S' });
-    assert.deepStrictEqual(platform.runEnv(['-O2'], { platform: 'openbsd' }), {});
-    assert.deepStrictEqual(platform.runEnv(asan, { platform: 'linux' }), {});
-    // the whole backend, as if on OpenBSD: compilers, hints, the CMake template
+    // (the flags themselves: backend/src/build's own tests)
     const { execFileSync } = require('child_process');
-    const out = JSON.parse(execFileSync(process.execPath, ['-e', `
-      const d = require('./server/distro'), p = require('./server/platform');
-      console.log(JSON.stringify({ cc: p.defaultCompilers(), fam: d.info().family, gdb: d.installHint('gdb'), clangd: d.installHint('clangd'), gpp: d.installHint('g++'), clang: d.installHint('clang') }));
-    `], { cwd: path.join(__dirname, '..'), env: { ...process.env, WORKBENCH_PLATFORM: 'openbsd' }, encoding: 'utf8' }));
+    const hints = path.join(HOME, 'openbsd');
+    const out = await inAnotherWorld({ WORKBENCH_PLATFORM: 'openbsd', XDG_CONFIG_HOME: hints, CPW_NO_BUNDLED_VAULTS: '1' }, async (ask) => {
+      const b = (await ask('config.get')).build, line = async (tool) => (await ask('build.installLine', { tools: [tool] })).line;
+      return { cc: { compiler: b.compiler, cCompiler: b.cCompiler }, fam: (await ask('app.info')).distro.family, gdb: await line('gdb'), clangd: await line('clangd'), both: await line('g++') };
+    });
+    fs.rmSync(hints, { recursive: true, force: true });
     assert.deepStrictEqual(out.cc, { compiler: 'clang++', cCompiler: 'clang' });
     assert.strictEqual(out.fam, 'openbsd');
-    assert.match(out.gdb, /doas pkg_add gdb.*egdb/);
+    assert.match(out.gdb, /doas pkg_add gdb/);
     assert.strictEqual(out.clangd, 'doas pkg_add clang-tools-extra');
-    assert.match(out.gpp, /clang\+\+ \/ clang in Settings/);
-    assert.strictEqual(out.clang, 'part of OpenBSD itself');
-    const cm = fs.readFileSync(path.join(__dirname, '..', 'server', 'project.js'), 'utf8');
+    const cm = fs.readFileSync(path.join(ROOT, 'backend', 'new', 'cpp', 'console', 'CMakeLists.txt'), 'utf8');
     assert.match(cm, /CMAKE_SYSTEM_NAME STREQUAL "OpenBSD" OR \(MINGW AND [^\n]*"GNU"\)\)\n(\s+# [^\n]*\n)+\s+add_compile_options\(-fsanitize=undefined -fsanitize-trap=undefined/);
     // the window: Chromium in app mode with its own profile (inside ~/.config/chromium: unveil)
     const bin = path.join(HOME, 'fake-browsers');
     fs.mkdirSync(bin, { recursive: true });
     fs.writeFileSync(path.join(bin, 'chrome'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-    const aw = path.join(__dirname, '..', 'scripts', 'app-window.js');
-    const chk = execFileSync(process.execPath, [aw, '--check'], { env: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, CPW_BROWSER: path.join(bin, 'chrome') }, encoding: 'utf8' });
+    const looks = ['--root', ROOT, '--window', '--check'];
+    const chk = execFileSync(backend(), looks, { env: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, CPW_BROWSER: path.join(bin, 'chrome') }, encoding: 'utf8' });
     assert.match(chk, /^chromium: .*\/chrome\nchrome --app=URL --user-data-dir=\S+ --class=cpp-path-workbench/);
-    const none = require('child_process').spawnSync(process.execPath, [aw, '--check'], { env: { ...process.env, PATH: bin, CPW_BROWSER: '/nowhere/browser' }, encoding: 'utf8' });
+    const none = spawnSync(backend(), looks, { env: { ...process.env, PATH: bin, CPW_BROWSER: '/nowhere/browser' }, encoding: 'utf8' });
     assert.strictEqual(none.status, 1);
-    assert.match(none.stdout, /no window: CPW_BROWSER is \/nowhere\/browser/);
+    assert.match(none.stderr, /no window: CPW_BROWSER is \/nowhere\/browser/);
     const setup = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'setup-openbsd.sh'), 'utf8');
     assert.match(setup, /^#!\/bin\/sh\n/, 'plain sh: OpenBSD has no bash out of the box');
     assert.doesNotMatch(setup, /\[\[|\bfunction\b|\$\{[^}]*\/\/|local /, 'no bashisms');
@@ -1135,7 +1084,7 @@ async function test(name, fn) {
     const cOnly = await call('sandbox.run', { source: '#include <stdlib.h>\nint main(void) { int *new = malloc(4); free(new); return 0; }\n', lang: 'c' });
     assert.ok(cOnly.ok, '"new" is just a name in C');
     await call('pty.close', { id: cOnly.terminal.id });
-    if (require('../server/build').which('valgrind')) {
+    if (which('valgrind')) {
       let out = '';
       c.on((ev, x) => { if (ev === 'pty.data') out += x.data; });
       const v = await call('sandbox.run', { source: '#include <stdlib.h>\nint main(void) { int *a = malloc(40); a[0] = 1; return 0; }\n', lang: 'c', tool: 'valgrind' });
@@ -1215,7 +1164,7 @@ async function test(name, fn) {
     assert.match(fs.readFileSync(hdr.file, 'utf8'), /#ifndef UTIL_H_\n#define UTIL_H_/);
   });
 
-  if (require('../server/build').which('clang-format')) {
+  if (which('clang-format')) {
     await test('format: clang-format on its own, with the project\'s .clang-format', async () => {
       const r = await call('format.file', { file: path.join(HOME, 'projects', 'shapes', 'src', 'x.cpp'), text: 'int  main( ){return 0;}\n' });
       // the project's style (4 spaces, short functions not on one line), not LLVM's 2
@@ -1223,68 +1172,12 @@ async function test(name, fn) {
     });
   }
 
-  await test('windows without WSL: clang.exe through PATHEXT, the toolchain on PATH, sanitizers, C:/ paths, DPAPI, a real terminal', async () => {
-    const platform = require('../server/platform');
-    const { execFileSync } = require('child_process');
-    const world = fs.mkdtempSync(path.join(HOME, 'win-'));
-    const bin = path.join(world, 'bin');
-    fs.mkdirSync(bin);
-    for (const f of ['clang++.EXE', 'sh.exe', 'notes.txt']) fs.writeFileSync(path.join(bin, f), '');
-    const env = { PATH: `${path.join(world, 'nowhere')};${bin}`, PATHEXT: '.COM;.EXE;.BAT;.CMD' };
-    assert.strictEqual(platform.which('clang++', [], { platform: 'win32', env }), path.join(bin, 'clang++.EXE'));
-    assert.strictEqual(platform.which('sh', [], { platform: 'win32', env }), path.join(bin, 'sh.exe'));
-    assert.strictEqual(platform.which('notes', [], { platform: 'win32', env }), null, 'only programs');
-    assert.strictEqual(platform.which('clang++', [], { platform: 'linux', env }), null, 'Linux splits PATH on : and wants the exact name');
-    assert.deepStrictEqual([platform.exe('a/scratch', { platform: 'win32' }), platform.exe('x.exe', { platform: 'win32' }), platform.exe('a/scratch', { platform: 'linux' })], ['a/scratch.exe', 'x.exe', 'a/scratch']);
-    // clang: ASan and UBSan, no leak checker; gcc: UBSan trap mode only
-    const flags = ['-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all'];
-    assert.deepStrictEqual(platform.sanitizerFlags(flags, { platform: 'win32', cc: 'clang++' }), flags);
-    assert.deepStrictEqual(platform.sanitizerFlags(['-fsanitize=address,leak'], { platform: 'win32', cc: 'clang' }), ['-fsanitize=address']);
-    assert.deepStrictEqual(platform.sanitizerFlags(flags, { platform: 'win32', cc: 'g++' }), ['-g', '-fsanitize=undefined', '-fsanitize-trap=undefined']);
-    assert.deepStrictEqual(platform.runEnv(flags, { platform: 'win32' }), { ASAN_OPTIONS: 'detect_leaks=0:abort_on_error=0' });
-    // paths reach the window as C:/...; file contents and messages don't change
-    assert.deepStrictEqual(platform.slashes({ file: 'C:\\Users\\jo\\cpp-path\\main.cpp', list: [{ path: 'D:\\Notes\\C-Path' }], text: '#include <x>\nC:\\not\\a\\path', msg: 'error in C:\\x.cpp: oops', n: 3 }),
-      { file: 'C:/Users/jo/cpp-path/main.cpp', list: [{ path: 'D:/Notes/C-Path' }], text: '#include <x>\nC:\\not\\a\\path', msg: 'error in C:\\x.cpp: oops', n: 3 });
-    // the backend as if on Windows: the toolchain first on PATH, clang by default, hints
-    const tools = path.join(world, 'tools');
-    for (const d of ['llvm-mingw/bin', 'llvm-mingw/x86_64-w64-mingw32/bin', 'w64devkit/bin', 'node']) fs.mkdirSync(path.join(tools, d), { recursive: true });
-    const out = JSON.parse(execFileSync(process.execPath, ['-e', `
-      const p = require('./server/platform'), d = require('./server/distro');
-      const have = p.setupPath();
-      console.log(JSON.stringify({ have, path: process.env.PATH, cc: p.defaultCompilers(), fam: d.info().family, vg: d.installHint('valgrind'), gdb: d.installHint('gdb'),
-        secret: require('./server/secrets').dpapiFile('neomutt', 'jo@example.org') }));
-    `], { cwd: path.join(__dirname, '..'), env: { ...process.env, WORKBENCH_PLATFORM: 'win32', CPW_TOOLS: tools, PATH: 'C:\\Windows\\System32' }, encoding: 'utf8' }));
-    assert.deepStrictEqual(out.have.map((d) => path.relative(tools, d)), ['llvm-mingw/bin', 'llvm-mingw/x86_64-w64-mingw32/bin', 'w64devkit/bin', 'node'], 'only the folders that are there, llvm-mingw first');
-    assert.strictEqual(out.path, [...out.have, 'C:\\Windows\\System32'].join(';'));
-    // on your PATH already, at the end (the installer): still first here, once
-    const env2 = { CPW_TOOLS: tools, Path: ['C:\\Git\\usr\\bin', `${out.have[2]}\\`, out.have[0].toUpperCase()].join(';') };
-    execFileSync(process.execPath, ['-e', `
-      const env = JSON.parse(process.argv[1]); const have = require('./server/platform').setupPath(env);
-      require('assert').strictEqual(env.Path, [...have, 'C:\\\\Git\\\\usr\\\\bin'].join(';'));
-    `, JSON.stringify(env2)], { cwd: path.join(__dirname, '..'), env: { ...process.env, WORKBENCH_PLATFORM: 'win32' }, stdio: 'pipe' });
-    assert.deepStrictEqual(out.cc, { compiler: 'clang++', cCompiler: 'clang' });
-    assert.strictEqual(out.fam, 'windows');
-    assert.match(out.vg, /doesn't exist for Windows: the sanitizers/);
-    assert.match(out.gdb, /Install on Windows \(no WSL\)\.cmd" again/);
-    assert.match(out.secret, /secrets[\\/][0-9a-f]{32}\.dpapi$/, 'a hashed name: the address isn\'t in the file name');
-    // passwords go to PowerShell on stdin, never on its command line
-    const sec = fs.readFileSync(path.join(__dirname, '..', 'server', 'secrets.js'), 'utf8');
-    assert.match(sec, /\[Console\]::In\.ReadToEnd\(\)/);
-    assert.match(sec, /p\.stdin\.end\(input === undefined \? '' : input\)/);
-    assert.match(sec, /spawn\('powershell\.exe', \['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script\]/, 'only the fixed script on the command line');
-    assert.match(sec, /await powershell\(PS_STORE, f, secret\)/);
-    // a real terminal through node-pty (what Windows uses, as ConPTY), here on Linux
-    const term = execFileSync(process.execPath, ['-e', `
-      const pty = require('./server/pty'); let out = '';
-      pty.init({ register() {}, onExit: [], broadcast(k, d) { if (k === 'pty.data') out += d.data; if (k === 'pty.exit') { console.log(JSON.stringify({ out, code: d.code, b: pty.backend() })); process.exit(0); } } });
-      pty.open({ cwd: ${JSON.stringify(world)}, cols: 77, argv: ['bash', '-c', 'read -r x; echo "got $x"; tput cols; exit 3'] })
-        .then((t) => setTimeout(() => pty.write({ id: t.id, data: 'hello\\r' }), 200));
-      setTimeout(() => { console.log(JSON.stringify({ out, timeout: true })); process.exit(1); }, 8000);
-    `], { cwd: path.join(__dirname, '..'), env: { ...process.env, CPW_PTY: 'node-pty' }, encoding: 'utf8' });
-    const t = JSON.parse(term);
-    assert.strictEqual(t.b, 'node-pty');
-    assert.match(t.out, /got hello\r\n77\r\n/);
-    assert.strictEqual(t.code, 3);
+  await test('windows without WSL: clang by default, and an installer that checks what it downloads', async () => {
+    // (the backend itself is tested on Windows: .github/workflows/windows.yml. Here,
+    // as if there: what it says about it)
+    const out = await inAnotherWorld({ WORKBENCH_PLATFORM: 'win32', XDG_CONFIG_HOME: path.join(HOME, 'win'), CPW_NO_BUNDLED_VAULTS: '1' }, async (ask) => ({ fam: (await ask('app.info')).distro.family, tools: await ask('build.tools'), build: (await ask('config.get')).build }));
+    fs.rmSync(path.join(HOME, 'win'), { recursive: true, force: true });
+    assert.deepStrictEqual([out.fam, out.build.compiler, out.build.cCompiler, out.tools.valgrind, out.tools['secret-tool']], ['windows', 'clang++', 'clang', false, true]);
     // the installer: plain ASCII with Windows line endings, pinned https downloads, every one checked
     const ps = fs.readFileSync(path.join(__dirname, '..', 'windows', 'Install-Native.ps1'), 'utf8');
     for (const f of ['windows/Install-Native.ps1', 'Install on Windows (no WSL).cmd']) {
@@ -1299,9 +1192,11 @@ async function test(name, fn) {
       assert.deepStrictEqual([m[4], m[5]], [m[1], m[2]], 'the checksum is looked up for the same release that is downloaded');
     }
     assert.match(ps, /Get-FileHash -Algorithm SHA256[\s\S]*isn't the file its project published/);
-    // the Rust window is what the shortcuts open when it built, with an Edge window to fall back on; an update keeps what was compiled
+    // the shortcuts open MHDE's own window when it built, with an Edge window to fall back on; an update keeps what was compiled
     assert.match(ps, /scripts\\rust\.js build[\s\S]*if \(\$HaveWindow\) \{ MakeLink \$path \$RustWindow ''[\s\S]*MakeAppLink \(Join-Path \$StartMenu "\$AppName\.lnk"\)/);
-    assert.match(ps, /MakeLink \(Join-Path \$StartMenu 'MHDE in an Edge window\.lnk'\) \$node \$edgeArg/);
+    assert.match(ps, /MakeLink \(Join-Path \$StartMenu 'MHDE in an Edge window\.lnk'\) \$Backend '--window'/);
+    // Node.js only makes the page, so the ready-made download does without
+    assert.match(ps, /if \(\$Built\) \{ \$Pins = @\(\$Pins \| Where-Object \{ \$_\.Name -ne 'node' \}\) \}/);
     assert.match(ps, /\/MIR \/XD [^\n]*\(Join-Path \$App 'window\\target'\)/);
     for (const f of ['llvm-mingw\\bin\\x86_64-w64-mingw32-gcc.exe', 'llvm-mingw\\bin\\x86_64-w64-mingw32-dlltool.exe', 'llvm-mingw\\bin\\dlltool.exe']) assert.ok(ps.includes(`'${f}'`), `Rust doesn't pick up ${f}`);
     // Rust: rustup-init from rust-lang.org over https, checked against its .sha256, and optional
@@ -1315,7 +1210,6 @@ async function test(name, fn) {
     assert.ok(!/'Machine'/.test(ps), 'never the system-wide PATH');
     assert.doesNotMatch(ps, /Invoke-Expression|\biex\b|-NoProxy \$true|\$a\.NoProxy/);
     assert.match(ps, /\$env:NODE_EXTRA_CA_CERTS = \$CertFile/);
-    fs.rmSync(world, { recursive: true, force: true });
   });
 
   await test('windows: behind a company proxy, WSL setup goes through it and trusts the inspecting certificate', async () => {
@@ -1418,7 +1312,6 @@ printf 200`);
     assert.ok(list.length >= 20);
     for (const it of list) {
       const o = await call('exercises.open', { id: it.id });
-      const data = require('../server/exercise-data').find((e) => e.id === it.id);
       if (it.kind === 'ctf') {
         const run = (input) => execFileSync(o.binary, [], { input, cwd: o.dir, encoding: 'utf8' });
         let out;
@@ -1440,13 +1333,13 @@ printf 200`);
       for (let guard = 0; guard < 10; guard++) {
         const pr = (await call('exercises.list')).find((x) => x.id === it.id);
         if (pr.done) break;
-        const step = data.steps[pr.step];
+        const step = o.exercise.steps[pr.step];
         if (step.type === 'reflect') {
           const r = await call('exercises.reflect', { id: it.id, step: pr.step, text: 'In my own words: it writes past the end.' });
           assert.ok(r.answer);
           continue;
         }
-        fs.writeFileSync(o.file, (data.solutions && data.solutions[pr.step]) || data.solution);
+        fs.writeFileSync(o.file, (await call('exercises.solution', { id: it.id, step: pr.step })).text);
         const r = await call('exercises.check', { id: it.id });
         assert.ok(r.advanced, `${it.id} step ${pr.step + 1}: ${JSON.stringify(r.results)} ${JSON.stringify(r.problems.filter((p) => p.severity === 'error'))}`);
       }

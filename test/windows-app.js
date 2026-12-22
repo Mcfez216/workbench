@@ -45,7 +45,7 @@ async function until(what, fn, ms = 20000) {
     await wait(250);
   }
 }
-const running = () => ps('Get-CimInstance Win32_Process | Where-Object { $_.Name -in "mhde.exe","mhde-backend.exe" -or ($_.Name -eq "node.exe" -and $_.CommandLine -like "*bridge.js*") } | ForEach-Object { $_.Name }').split(/\s+/).filter(Boolean);
+const running = () => ps('Get-CimInstance Win32_Process | Where-Object { $_.Name -in "mhde.exe","mhde-backend.exe" } | ForEach-Object { $_.Name }').split(/\s+/).filter(Boolean);
 // every visible window's title
 const windows = () => ps(`Add-Type 'using System;using System.Text;using System.Collections.Generic;using System.Runtime.InteropServices;public class W{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);public static string All(){var r=new List<string>();EnumWindows((h,l)=>{if(IsWindowVisible(h)){var s=new StringBuilder(200);GetWindowText(h,s,200);r.Add(s.ToString());}return true;},IntPtr.Zero);return String.Join("|",r);}}'; [W]::All()`);
 const stopAll = () => spawnSync('taskkill', ['/F', '/IM', 'mhde.exe', '/IM', 'mhde-backend.exe']);
@@ -253,7 +253,7 @@ function crashTrace(app) {
   });
   await step('the Start menu\'s other entry opens it in an Edge window, and stops after it\'s closed', async () => {
     stopAll();
-    const nodes = () => ps('Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "bridge.js|index.js|app-window.js|mhde-backend" -and $_.Name -ne "powershell.exe" } | ForEach-Object { $_.Name }').split(/\s+/).filter(Boolean);
+    const nodes = () => ps('Get-CimInstance Win32_Process | Where-Object { $_.Name -eq "mhde-backend.exe" } | ForEach-Object { $_.Name }').split(/\s+/).filter(Boolean);
     ps('Invoke-Item (Get-ChildItem "$([Environment]::GetFolderPath("Programs"))" -Recurse -Filter "MHDE in an Edge window.lnk" | Select-Object -First 1).FullName');
     const edge = () => ps('Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match "MHDE" } | ForEach-Object { $_.Id }; exit 0');   // 0: none yet isn't an error
     await until('Edge\'s window', edge, 40000).catch((e) => { throw new Error(`${e.message}; windows: ${windows()}; running: ${nodes()}; ${read(path.join(os.homedir(), '.local', 'state', 'cpp-path-workbench', 'window.log')).slice(-1000)}`); });

@@ -201,8 +201,10 @@ start, the reason pops up, and the details are in
 in Documents or OneDrive: the app finds it there.
 
 It runs on Ubuntu 24.04 (22.04 should work too, untested), including
-Ubuntu in WSL on Windows (the installer above does all of this for you), and on Fedora. Node.js 22.12 or newer is needed; Ubuntu's own `nodejs` package is
-older, so the setup script can add NodeSource's.
+Ubuntu in WSL on Windows (the installer above does all of this for you), and on Fedora. The app is compiled on your
+computer the first time, which needs Rust 1.92 or newer, and Node.js 22.12 or newer to
+put its page together (MHDE itself doesn't use Node.js while it runs). Ubuntu's own packages of
+both are older, so the setup script can add NodeSource's and rustup's.
 
 **Ubuntu**, or Ubuntu in WSL:
 
@@ -292,8 +294,7 @@ its project publishes:
 | llvm-mingw | clang and clang++ with AddressSanitizer and UBSan (the default compilers) |
 | w64devkit | gcc, **gdb** (debugging and the memory view), make, and a small Unix shell (busybox: `ls`, `grep`, `cat`...) so the guides' commands work in the terminal |
 | CMake, Ninja, MinGit | projects and git |
-| Node.js | the setup and the app's helpers |
-| Rust (rustup) | rustc, cargo, clippy, rustfmt and rust-analyzer, the GNU toolchain (skip it with `-NoRust`; if it can't download, the rest works without it) |
+| Rust (rustup) | rustc, cargo, clippy, rustfmt and rust-analyzer, the GNU toolchain (with the ready-made download you can skip it with `-NoRust`, and if it can't download, the rest works without it) |
 
 then the app and its window, and puts **McFez's HomeBrew Development Environment (MHDE)
 (Windows)** in the Start menu.
@@ -314,8 +315,10 @@ by hand and where to put it. *Uninstall McFez's HomeBrew Development Environment
 **The window.** The app's own window is `mhde.exe`, in Rust: ready-made in
 the download, or compiled by the installer (a few minutes the first time). It uses WebView2, the Edge engine Windows
 already has. If something is wrong with it, *MHDE in an Edge window*, next to it
-in the Start menu, opens the same app in a browser window without tabs. With
-`-NoRust`, or if it doesn't compile, the main shortcut opens that one.
+in the Start menu, opens the same app in a browser window without tabs. If
+it doesn't compile, the main shortcut opens that one. Installing from the source
+code instead of the ready-made download also brings Node.js, which puts the
+app's page together.
 
 What's different from Linux and WSL:
 
@@ -356,11 +359,14 @@ It runs on OpenBSD too (7.7 or newer, amd64 or arm64). In a terminal, from the a
 sh scripts/setup-openbsd.sh
 ```
 
-That installs the packages with `doas pkg_add` (Node.js, git, CMake, ninja,
+That installs the packages with `doas pkg_add` (Rust, Node.js, git, CMake, ninja,
 gdb, Python, Chromium, and clangd/clang-tidy, cppcheck, ripgrep, Valgrind
-where they're available), the app's npm packages, and a launcher in your
+where they're available), compiles the app, and puts a launcher in your
 desktop's menu. Read it first; `--dry-run` shows what it would do. Then
 `npm start`, or the menu entry.
+
+(The app's backend used to be Node and is now a Rust program. The compiler accepts
+it for OpenBSD, but it hasn't been tried on a real one yet.)
 
 What's different from Linux:
 
@@ -368,7 +374,7 @@ What's different from Linux:
   profile (in `~/.config/chromium/cpp-path-workbench`, a folder Chromium's
   unveil allows). Without Chromium, Firefox opens it. The backend stops by
   itself about 20 seconds after you close the window. `CPW_BROWSER` picks a
-  browser; `node scripts/app-window.js --check` says which it would use.
+  browser; `backend/target/release/mhde-backend --window --check` says which it would use.
 - **The compiler is clang**, OpenBSD's own (`cc`, `c++`): new settings
   default to clang and clang++. gcc is a package that installs as `egcc`.
 - **gdb** is the `gdb` package, which installs as `egdb`; the app finds it
@@ -443,28 +449,24 @@ One Escape leaves insert mode even with the completion list open.
 
 ```
 window/              the window in Rust (see below)
-server/              the backend (Node), bound to 127.0.0.1
-  index.js           HTTP + WebSocket, token and origin checks, content security policy
-  cmake.js           CMake (File API for the targets), CTest, the projects, run, gdb, Valgrind
-  build.js           single C/C++ files, gdb and Valgrind on them, the C and C++ sandbox and
-                     its assembly, clang-tidy, cppcheck, clang-format, DOS
-  project.js         new projects (C or C++), file templates, header <-> source, a test for a function
-  exercises.js       the exercises: build them with a test program, run, say what failed
-  exercise-data.js   the exercises themselves (and each one's solution, checked by npm test)
-  security.js        checksec, the three-way hardening build, fuzzing, the binary inspector, man
-  memviz.js          the memory view: steps a program under gdb (its MI interface) and records it
-  parse.js           compiler, linker, CMake, Catch2, sanitizer and Watcom output → Problems
-  run.js             running programs: output as it comes, time limits, stopping them
-  cp.js              the judge
-  files.js pty.js    files; shells through a small Python pty helper (no native modules)
-  git.js guides.js   git through the git command; the vaults (several at once) and their flashcards
-  mail.js irc.js     ImapFlow + Nodemailer; irc-framework with SASL / CertFP
-  lsp.js             one clangd per project, messages passed through untouched
-  secrets.js         secret-tool (GNOME keyring)
-  distro.js          Ubuntu or Fedora, WSL or not: install hints, the Windows-side vault search
-  launch.js          picks the backend: this one, or the Rust one
-  bridge.js          the Node half when the Rust backend is in front
-backend/             the Rust backend (see below)
+backend/             the backend in Rust, bound to 127.0.0.1 (see below)
+  src/rpc.rs         the messages between the window and the modules
+  src/http.rs        HTTP + WebSocket, token and origin checks, content security policy
+  src/build/         building, running, testing: single files, CMake, Cargo, Makefiles, DOS
+  src/run.rs         running programs: output as it comes, time limits, stopping them
+  src/parse.rs       compiler, linker, CMake, Catch2, sanitizer, rustc and Watcom output -> Problems
+  src/terminal.rs    terminals (a pseudo-terminal each; ConPTY on Windows)
+  src/debugger.rs    the debugger, over gdb's MI interface (gdb.rs); memory.rs, the memory view
+  src/learn/         exercises, "Build a real thing", drills, the judge, coverage
+  src/project.rs     new projects and files, header <-> source; libraries.rs, adding a library
+  src/security.rs    checksec, the three-way hardening build, fuzzing, the binary inspector, man
+  src/git.rs guides.rs lsp.rs   git; the vaults and their flashcards; clangd and rust-analyzer
+  src/mail.rs irc.rs mail (imap.rs reads, lettre sends); IRC with SASL / CertFP
+  src/secrets.rs     passwords: the desktop's keyring, or encrypted for your Windows account
+  src/system.rs      which system this is: install hints, WSL, the Windows-side vault search
+  src/update.rs browser.rs   Check for updates; the app in a browser's window
+  learn/             the exercises, projects and drills themselves, with their solutions
+  new/               what new projects and files start from
 windows/             Install.ps1 (WSL, Ubuntu, the app, shortcuts) and Launch.vbs (no console window);
                      "Install on Windows.cmd" runs Install.ps1. scripts/wsl-setup.sh and
                      scripts/wsl-launch.sh are their Linux halves
@@ -485,28 +487,16 @@ the `.gitignore` button; CMake writes `build/` and clangd writes `.cache/`.
 **Security.** The backend can run a shell, so it only listens on
 127.0.0.1, and every request needs a random 256-bit token that the window
 gets once and keeps in an HttpOnly, SameSite=Strict cookie; the WebSocket
-must also come from the app's own origin. The window has no Node access,
-runs under a strict content security policy, and notes are rendered with
+must also come from the app's own origin. The window runs under a strict content security policy, and notes are rendered with
 raw HTML switched off. Passwords only ever go to the GNOME keyring.
 
-### The Rust backend
+### The backend
 
-The backend is moving from Node to Rust, one group of methods at a time. It's
-off unless you ask for it:
-
-```bash
-npm run rust start    # build it and the window, then the app with them (web: in a browser instead)
-```
-
-`backend/` is one small program. It has the port, the token, the page and the
-WebSocket, and answers the methods that have moved. Any other method goes to
-the Node half, a child process it talks to over a pipe, so the app always does
-everything. `MHDE_BACKEND=rust npm start` picks it without rebuilding. You need
-[Rust](https://rustup.rs) 1.88 or newer.
-
-| Moved | Still Node |
-|---|---|
-| the server itself, settings, `files.*`, `state.*`, git, the vaults (`guides.*`), clangd and rust-analyzer (`lsp.*`), updates, building, running and testing C, C++ and Rust in every kind of project (`build.*`, `cmake.*`, `ctest.*`, `projects.*`, `rust.*`), the sandbox and its assembly, clang-tidy, cppcheck and formatting, reading a tool's output into Problems, terminals (`pty.*`), the visual debugger (`dbg.*`), exercises, "Build a real thing", drills, the judge, coverage | new projects and libraries, the memory view, the security lab, mail, IRC |
+`backend/` is one program with nothing to install next to it. It has the port,
+the token, the page and the WebSocket, and answers what the window asks:
+`files.read`, `build.build`, `dbg.start`... (It was in Node.js until December
+2026, and moved here piece by piece, with both versions asked the same
+questions until the answers matched.)
 
 `backend/src/build/` is the biggest part: `mod.rs` works out what a file
 belongs to (a Cargo, CMake or Makefile project, or nothing), and there's a
@@ -520,26 +510,21 @@ What there is to learn is in `backend/learn/`, as TOML you can read and add to:
 the exercises, the projects of "Build a real thing" and the drills. It becomes
 part of the program, and `backend/src/learn/` checks your work against it.
 
-The Node half can ask for things too, across the same pipe: the memory view
-still works out its own command, then Rust runs it and shows its output
-(`server/run.js`), or opens the terminal for it (`server/pty.js`).
+To add something of your own: write it in `backend/src/`, send its methods
+there in `rpc.rs`, and call them from `web/src/` with `call('name.method', {...})`.
 
-To move a group: write it in `backend/src/`, send its methods there in
-`rpc.rs`, and add questions for it to `test/parity.js`, which asks both
-backends the same things and compares the answers. Data that several Node
-modules keep in memory (settings, above all) has to wait until they've moved.
+### The window
 
-### The Rust window
-
-`window/` is a small program (`mhde`, under 3 MB) that starts the Rust backend and
+`window/` is a small program (`mhde`, under 3 MB) that starts the backend and
 shows its page in the web view the system already has: WebView2 on Windows,
 WebKitGTK on Linux. (It replaced Electron, which brought its own 280 MB copy of
 Chromium.) You need Rust 1.92 or newer, and on Linux
 `sudo apt install libwebkit2gtk-4.1-dev pkg-config`.
 
-`npm start` compiles it the first time and opens it. Without Rust or WebKitGTK,
+`npm start` compiles it the first time and opens it. Without WebKitGTK,
 or with `CPW_APP_WINDOW=1`, it opens the app in a browser window without tabs
-(`scripts/app-window.js`), as on OpenBSD.
+(`mhde-backend --window`), as on OpenBSD. `npm run web` prints an address to open
+in a browser yourself.
 
 There's one window at a time, links open in your browser, F11 is full screen,
 and closing it with unsaved files asks first (you can also save them all and
@@ -551,8 +536,7 @@ to the app, and only shows YouTube and Google's sign-in.
 
 ```bash
 npm test         # backend + the window in Chromium, against a throwaway CMake project
-npm run rust test  # cargo test, the Rust and Node answers compared, then npm test on Rust
-                 # and the Rust window, used with a real keyboard (xvfb, openbox, xdotool)
+npm run rust test  # cargo test, then npm test, and the window, used with a real keyboard (xvfb, openbox, xdotool)
 ```
 
 Every push also runs on a real Windows machine at GitHub

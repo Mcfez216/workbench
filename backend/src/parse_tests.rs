@@ -1,5 +1,4 @@
-//! One example of each kind of output. test/parity.js compares many more, real
-//! and damaged, with what parse.js makes of them.
+//! One example of each kind of output.
 
 use serde_json::{Value, json};
 

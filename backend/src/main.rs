@@ -1,18 +1,17 @@
-//! MHDE's backend, in Rust.
+//! MHDE's backend.
 //!
-//! The app's backend is moving here from server/ (Node.js), one group of
-//! methods at a time. This program owns everything the window touches: the
-//! port, the token, the page and the WebSocket. A message for a method that
-//! has moved is answered here ([`rpc`]); any other goes to the Node half, a
-//! child process on the other end of a pipe ([`node`]). The window can't tell
-//! which half answered.
+//! This program owns everything the window touches: the port, the token, the
+//! page and the WebSocket. The window sends messages like
+//! `{"id": 7, "m": "files.read", "p": {...}}`, and [`rpc`] gives each to the
+//! module whose methods start that way.
 //!
 //! Reading order: `rpc` (messages in and out), `state` (the smallest group of
-//! methods), `config`, `files`, `guides`, `git`, `http`, `node`, `parse`,
-//! `run`, `build`, `terminal`, `gdb`, `debugger`, `lsp`, `update`. `system` knows how
-//! Linux, OpenBSD and Windows differ.
+//! methods), `config`, `files`, `guides`, `git`, `http`, `parse`, `run`, `build`,
+//! `terminal`, `gdb`, `debugger`, `lsp`, `learn`, `project`, `imap`, `mail`, `irc`,
+//! `update`. `system` knows how Linux, OpenBSD and Windows differ.
 
 mod about;
+mod browser;
 mod build;
 mod config;
 mod debugger;
@@ -30,7 +29,6 @@ mod lsp;
 mod mail;
 mod memory;
 mod net;
-mod node;
 mod parse;
 mod paths;
 mod project;
@@ -47,43 +45,45 @@ mod update;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
 
 use tokio::net::TcpListener;
 
 /// What the command line can say. All of it is optional.
 struct Options {
-    /// The app's folder: the one with server/ and web/ in it
+    /// The app's folder: the one with web/ in it
     root: PathBuf,
-    /// The Node.js program that runs the other half
-    node: String,
     /// 0: any free port
     port: u16,
     /// Started by the desktop app: say where we are as JSON, and stop when
     /// our stdin closes, so we never outlive it
     child: bool,
+    /// Open a browser's window on a backend, rather than be one
+    window: bool,
+    /// Only say which browser
+    check: bool,
 }
 
 fn options() -> Result<Options, String> {
-    let mut o = Options { root: PathBuf::new(), node: "node".into(), port: 0, child: false };
+    let mut o = Options { root: PathBuf::new(), port: 0, child: false, window: false, check: false };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
             "--root" => o.root = value()?.into(),
-            "--node" => o.node = value()?,
             "--port" => o.port = value()?.parse().map_err(|e| format!("--port: {e}"))?,
             "--child" => o.child = true,
-            _ => return Err(format!("unknown option {arg}\nusage: mhde-backend [--root DIR] [--node PROGRAM] [--port N] [--child]")),
+            "--window" => o.window = true,
+            "--check" => o.check = true,
+            _ => return Err(format!("unknown option {arg}\nusage: mhde-backend [--root DIR] [--port N] [--child] | --window [--check]")),
         }
     }
     if o.root.as_os_str().is_empty() {
         // backend/target/release/mhde-backend: the app is a few folders up
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let found = exe.ancestors().find(|d| d.join("server/bridge.js").is_file());
+        let found = exe.ancestors().find(|d| d.join("web/index.html").is_file());
         o.root = found.ok_or("can't find the app's folder: use --root")?.to_path_buf();
     }
-    // absolute, but not canonicalize(): on Windows that gives \\?\C:\..., which Node can't use
+    // absolute, but not canonicalize(): on Windows that gives \\?\C:\..., which many programs can't use
     o.root = std::path::absolute(&o.root).map_err(|e| e.to_string())?;
     Ok(o)
 }
@@ -109,7 +109,9 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), String> {
     let o = options()?;
     system::setup_path();
-    // before the Node half starts: it reads the same file
+    if o.window {
+        return tokio::task::spawn_blocking(move || browser::open(&o.root, o.check)).await.map_err(|e| e.to_string())?;
+    }
     let config = Arc::new(config::Config::load(&o.root));
 
     // 127.0.0.1 only: this program can run a shell, so nothing outside this
@@ -123,7 +125,6 @@ async fn run() -> Result<(), String> {
     let windows = Arc::new(rpc::Windows::default());
     let runs = Arc::new(run::Runs::default());
     let terminals = terminal::Terminals::new(windows.clone());
-    let mut node = node::Node::start(&o.node, &o.root, windows.clone(), runs.clone(), terminals.clone()).await?;
     let state = Arc::new(state::State::open(paths::data_dir().join("state.json")));
     let builder = build::Builder::new(config.clone(), windows.clone(), runs.clone(), terminals.clone());
     let debugger = debugger::Debugger::new(windows.clone(), terminals.clone(), builder.clone());
@@ -131,8 +132,22 @@ async fn run() -> Result<(), String> {
     let irc = irc::Irc::new(config.clone(), windows.clone());
     let mail = mail::Mail::new(config.clone(), windows.clone());
     tokio::spawn(irc.clone().start());
-    let app = Arc::new(rpc::App { irc: irc.clone(), mail: mail.clone(), windows, learn: Arc::new(learn::Learn::new(builder.clone())), builder, debugger: debugger.clone(), node: node.sender(), state: state.clone(), runs: runs.clone(), terminals: terminals.clone(), update: Arc::new(update::Update::new(&o.root)),
-        guides: Arc::new(guides::Guides::new(config.clone())), lsp: lsp.clone(), config, root: o.root.clone() });
+    let app = Arc::new(rpc::App {
+        learn: Arc::new(learn::Learn::new(builder.clone())),
+        guides: Arc::new(guides::Guides::new(config.clone())),
+        update: Arc::new(update::Update::new(&o.root)),
+        root: o.root.clone(),
+        state: state.clone(),
+        runs: runs.clone(),
+        terminals: terminals.clone(),
+        debugger: debugger.clone(),
+        lsp: lsp.clone(),
+        irc: irc.clone(),
+        mail: mail.clone(),
+        windows,
+        builder,
+        config,
+    });
 
     let server = http::router(app.clone(), o.root.join("web"), origin.clone(), token.clone());
     tokio::spawn(async move { axum::serve(listener, server).await });
@@ -140,7 +155,7 @@ async fn run() -> Result<(), String> {
     if o.child {
         println!("{}", serde_json::json!({ "port": port, "token": token, "origin": origin, "url": url }));
     } else {
-        println!("MHDE (browser mode, Rust backend)\nOpen: {url}");
+        println!("MHDE (browser mode)\nOpen: {url}");
     }
     if let Some(file) = std::env::var_os("CPW_URL_FILE") {
         std::fs::write(&file, &url).map_err(|e| format!("CPW_URL_FILE: {e}"))?;
@@ -159,7 +174,6 @@ async fn run() -> Result<(), String> {
     terminals.stop_all();
     lsp.stop_all();
     runs.stop_all().await;
-    node.stop().await;
     Ok(())
 }
 
@@ -187,6 +201,3 @@ async fn stdin_closed() {
     });
     let _ = rx.await;
 }
-
-/// Long enough for the Node half to end the programs it started
-const STOP_TIME: Duration = Duration::from_secs(5);

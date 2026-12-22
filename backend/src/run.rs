@@ -1,5 +1,4 @@
 //! Running programs: every compiler, build tool, test program and judge case.
-//! server/run.js is the same thing in Node.
 //!
 //! [`Runs::stream`] shows the output as it comes and reads the problems in it;
 //! [`Runs::capture`] keeps stdout and stderr apart. Both are [`execute`]
@@ -14,7 +13,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
@@ -38,8 +37,7 @@ pub fn whole_env() -> BTreeMap<String, String> {
 }
 
 /// What to run. `env` is all of it.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "camelCase"))]
 struct Program {
     cmd: String,
     args: Vec<String>,
@@ -339,9 +337,9 @@ fn unfinished(bytes: &[u8]) -> usize {
 
 // ---- output to the Build panel ----------------------------------------------
 
-#[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct Stream {
-    #[serde(flatten)]
+    #[cfg_attr(test, serde(flatten))]
     program: Program,
     title: Option<String>,
     /// What to call the compiler in the Problems list
@@ -473,10 +471,9 @@ impl Runs {
 
 // ---- output kept, not shown -------------------------------------------------
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct Capture {
-    #[serde(flatten)]
+    #[cfg_attr(test, serde(flatten))]
     program: Program,
     /// Output past these is dropped...
     max_out: usize,

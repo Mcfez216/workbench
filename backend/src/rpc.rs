@@ -6,9 +6,8 @@
 //! app -> windows  {"ev": "pty.data", "d": {...}}      (every window gets these)
 //! ```
 //!
-//! `RawValue` is a piece of JSON that is checked but not unpacked. Most
-//! messages only pass through on their way to Node, so there's no reason to
-//! take them apart and build them again.
+//! `RawValue` is a piece of JSON that is checked but not unpacked: each module
+//! takes its own parameters apart, and an answer is made into text once.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -22,7 +21,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
-use crate::{about, build, config, irc, learn, libraries, mail, memory, project, security, debugger, files, git, guides, lsp, node, run::Runs, state::State, terminal, update};
+use crate::{about, build, config, irc, learn, libraries, mail, memory, project, security, debugger, files, git, guides, lsp, run::Runs, state::State, terminal, update};
 
 /// A method's answer: JSON, or a sentence to show
 pub type Answer = Result<Box<RawValue>, String>;
@@ -43,7 +42,6 @@ pub fn answer<T: Serialize>(value: T) -> Answer {
 /// Everything the methods share
 pub struct App {
     pub windows: Arc<Windows>,
-    pub node: node::Sender,
     pub state: Arc<State>,
     pub runs: Arc<Runs>,
     pub terminals: Arc<terminal::Terminals>,
@@ -117,9 +115,7 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
             let app = app.clone();
             later(Box::pin(async move {
                 let config = app.config.clone();
-                let got = tokio::task::spawn_blocking(move || config.update_course()).await.map_err(|e| e.to_string())??;
-                app.node.ask("config.reload", "{}").await?;
-                answer(got)
+                answer(tokio::task::spawn_blocking(move || config.update_course()).await.map_err(|e| e.to_string())??)
             }));
         }
         "config.get" => window.reply(req.id.get(), answer(app.config.get())),
@@ -127,10 +123,7 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
             let (params, app) = (well_formed(params), app.clone());
             later(Box::pin(async move {
                 let next = serde_json::from_str(&params).map_err(|e| format!("config.save: {e}"))?;
-                let saved = app.config.save(&next)?;
-                // the Node half has a copy
-                app.node.ask("config.reload", "{}").await?;
-                answer(saved)
+                answer(app.config.save(&next)?)
             }));
         }
         // As long as a build takes
@@ -177,8 +170,7 @@ pub fn receive(app: &Arc<App>, window: &Window, text: &str) {
             let params = params.to_string();
             later(Box::pin(async move { about::music_in_windows(&params).await }));
         }
-        // Not moved yet
-        m => app.node.send(window.clone(), req.id.get(), m, params),
+        m => window.reply(req.id.get(), Err(format!("Unknown method {m}"))),
     }
 }
 

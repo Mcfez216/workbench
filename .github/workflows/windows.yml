@@ -84,8 +84,8 @@ jobs:
       - name: Use the app, and its update button
         shell: pwsh
         run: |
-          $node = "$env:LOCALAPPDATA\CppPathWorkbenchNative\tools\node"
-          $env:Path = "$node;$env:Path"
+          # the test's own Node.js is the machine's: the app has none
+          if (Test-Path "$env:LOCALAPPDATA\CppPathWorkbenchNative\tools\node") { '::error::The download installed Node.js'; exit 1 }
           New-Item -ItemType Directory "$env:RUNNER_TEMP\pw" | Out-Null
           npm.cmd install --prefix "$env:RUNNER_TEMP\pw" --no-audit --no-fund playwright-core@1.63.0
           $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"

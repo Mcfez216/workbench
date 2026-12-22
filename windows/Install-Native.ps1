@@ -11,7 +11,8 @@
 #   -Downloads <folder> where the downloads are kept; put files there by hand
 #                       if the network blocks a download, and run this again
 #   -NoDesktop          no desktop shortcut
-#   -NoRust             skip Rust (rustup, rustc, cargo, rust-analyzer)
+#   -NoRust             skip Rust (rustup, rustc, cargo, rust-analyzer);
+#                       only with the ready-made download
 #   -NoPath             don't add the tools to your user PATH (they're still
 #                       on MHDE's own PATH; other programs won't find them)
 #   -Update             what Help -> Check for updates runs: waits for MHDE to
@@ -23,7 +24,8 @@
 #
 # No administrator rights, nothing outside your own user folders. Everything
 # goes in %LOCALAPPDATA%\CppPathWorkbenchNative:
-#   tools\node        Node.js (runs the setup and the app's helpers)
+#   tools\node        Node.js, to make the app's page (not needed, and not
+#                     installed, with the ready-made download)
 #   tools\llvm-mingw  clang and clang++ with AddressSanitizer and UBSan, lldb
 #   tools\w64devkit   gcc, gdb (debugging, the memory view), make, and a small
 #                     Unix shell with ls, grep, cat... so the guides' commands work
@@ -34,7 +36,7 @@
 #   app               the app itself. Its window is built here with Rust and
 #                     drawn by WebView2 (Edge's engine, part of Windows)
 # In the ready-made download (MHDE-Windows.zip) the app comes built, as
-# app.zip next to the windows folder: nothing is compiled, and npm isn't used.
+# app.zip next to the windows folder: nothing is compiled, and there's no Node.js.
 # Each download is a pinned version, checked against the SHA-256 its project
 # publishes (Node.js's SHASUMS256.txt, GitHub's release digests).
 #
@@ -101,6 +103,7 @@ $Pins = @(
     @{ Name = 'mingit'; File = 'MinGit-2.56.1-64-bit.zip'; Top = ''
        Url = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/MinGit-2.56.1-64-bit.zip'; Repo = 'git-for-windows/git'; Tag = 'v2.56.1.windows.1' }
 )
+if ($Built) { $Pins = @($Pins | Where-Object { $_.Name -ne 'node' }) }
 
 # ------------------------------------------------------------------ your PATH
 # So clang++, gcc, gdb, cmake, git, cargo... work in any Command Prompt,
@@ -335,7 +338,8 @@ foreach ($f in @('llvm-mingw\bin\x86_64-w64-mingw32-gcc.exe', 'w64devkit\bin\x86
 # rustup-init.exe, checked against the .sha256 rust-lang.org publishes next
 # to it, installs into tools\rustup and tools\cargo (not your profile, and
 # PATH isn't changed: the app puts tools\cargo\bin on its own PATH). Rust is
-# optional: if it can't be had, the C and C++ parts work all the same.
+# optional with the ready-made download: without it, C and C++ work all the same.
+# From the source code it's needed, to compile MHDE.
 $env:RUSTUP_HOME = Join-Path $Tools 'rustup'
 $env:CARGO_HOME = Join-Path $Tools 'cargo'
 $rustupExe = Join-Path $env:CARGO_HOME 'bin\rustup.exe'
@@ -385,7 +389,7 @@ if ($NoRust) {
 $dirs = @('llvm-mingw\bin', 'llvm-mingw\x86_64-w64-mingw32\bin', 'w64devkit\bin', 'cmake\bin', 'ninja', 'mingit\cmd', 'node', 'cargo\bin') |
     ForEach-Object { Join-Path $Tools $_ } | Where-Object { Test-Path $_ }
 $env:Path = (($dirs + @($env:Path)) -join ';')
-foreach ($t in @('node', 'clang++', 'gdb', 'cmake', 'ninja', 'git', 'sh') + $(if ($NoRust) { @() } else { @('rustc', 'cargo') })) {
+foreach ($t in $(if ($Built) { @() } else { @('node') }) + @('clang++', 'gdb', 'cmake', 'ninja', 'git', 'sh') + $(if ($NoRust) { @() } else { @('rustc', 'cargo') })) {
     $c = Get-Command $t -ErrorAction SilentlyContinue
     if ($c) { Write-Host ("found     {0,-8} {1}" -f $t, $c.Source) } else { Warn "$t is missing" }
 }
@@ -461,11 +465,13 @@ try {
     }
     & (Join-Path $Tools 'node\node.exe') scripts\build-web.js | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail 'Building the app''s page failed.' }
-    # The Rust backend and window, compiled here. If that doesn't work, the
-    # app still starts, in an Edge window with the Node backend.
-    if (-not $NoRust -and (Test-Path $rustupExe)) {
-        Say 'The app''s window, in Rust (a few minutes the first time)'
-        & (Join-Path $Tools 'node\node.exe') scripts\rust.js build
+    # MHDE itself, compiled here. If only its window doesn't work out, the app
+    # still starts, in an Edge window.
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Fail 'MHDE is made with Rust, and Rust isn''t here. Run this again without -NoRust; or use the ready-made download (README).' }
+    Say 'Compiling the app, in Rust (a few minutes the first time)'
+    & (Join-Path $Tools 'node\node.exe') scripts\rust.js build
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3) { Fail 'MHDE didn''t compile (see above). If it''s open, close it and run this again; or use the ready-made download (README).' }
+    else {
         $HaveWindow = ($LASTEXITCODE -eq 0) -and (Test-Path $RustWindow)
         if (-not $HaveWindow) { Warn 'The Rust window didn''t build (see above), so the shortcut opens MHDE in an Edge window. If MHDE is open, close it and run this again; or use the ready-made download (README).' }
     }
@@ -480,10 +486,9 @@ $shell = New-Object -ComObject WScript.Shell
 # The shortcuts start the app's own program directly: no script
 # in between, since many work laptops block Windows Script Host (.vbs) by
 # group policy. The app finds its tools and certificates by itself.
-# "MHDE in an Edge window" runs Node.js minimised: the same app in a browser
+# "MHDE in an Edge window" runs the backend minimised: the same app in a browser
 # window without tabs, for when MHDE's own isn't there or has a problem.
-$node = Join-Path $Tools 'node\node.exe'
-$edgeArg = "`"$(Join-Path $App 'scripts\app-window.js')`""
+$Backend = Join-Path $App 'backend\target\release\mhde-backend.exe'
 $oldVbs = Join-Path $Root 'Launch-Native.vbs'
 if (Test-Path $oldVbs) { Remove-Item -Force $oldVbs }
 function MakeLink([string]$path, [string]$target, [string]$arguments, [string]$description, [string]$dir = $App, [int]$style = 1) {
@@ -501,12 +506,12 @@ foreach ($p in $OldLinks) { if (Test-Path -LiteralPath $p) { Remove-Item -Recurs
 New-Item -ItemType Directory -Force -Path $StartMenu | Out-Null
 function MakeAppLink([string]$path) {
     $about = 'C, C++ and Rust: editor, build, run, debug, tests, sandbox, guides'
-    if ($HaveWindow) { MakeLink $path $RustWindow '' $about } else { MakeLink $path $node $edgeArg $about $App 7 }
+    if ($HaveWindow) { MakeLink $path $RustWindow '' $about } else { MakeLink $path $Backend '--window' $about $App 7 }
 }
 MakeAppLink (Join-Path $StartMenu "$AppName.lnk")
 $gone = Join-Path $StartMenu 'MHDE with the old window (Electron).lnk'
 if (Test-Path -LiteralPath $gone) { Remove-Item -Force -LiteralPath $gone }
-MakeLink (Join-Path $StartMenu 'MHDE in an Edge window.lnk') $node $edgeArg 'The same app in a browser window without tabs, if its own window has a problem' $App 7
+MakeLink (Join-Path $StartMenu 'MHDE in an Edge window.lnk') $Backend '--window' 'The same app in a browser window without tabs, if its own window has a problem' $App 7
 MakeLink (Join-Path $StartMenu "Uninstall $AppName.lnk") (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'Install-Native.ps1')`" -Uninstall" 'Removes the Windows version (your notes and code stay)' $Root
 Write-Host "Start menu: $StartMenu"
 if (-not $NoDesktop) {
@@ -524,5 +529,5 @@ if ($HaveWindow) { Write-Host 'If its window has a problem, "MHDE in an Edge win
 if ($Update -and $Built) { Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $ReadyMade }
 if ($Update -or (Ask 'Start it now?')) {
     if ($HaveWindow) { Start-Process -FilePath $RustWindow -WorkingDirectory $App }
-    else { Start-Process -FilePath $node -ArgumentList $edgeArg -WorkingDirectory $App -WindowStyle Minimized }
+    else { Start-Process -FilePath $Backend -ArgumentList '--window' -WorkingDirectory $App -WindowStyle Minimized }
 }

@@ -6,10 +6,10 @@
   "license": "GPL-2.0-only",
   "scripts": {
     "preinstall": "node scripts/check-node.js",
-    "start": "node scripts/start.js",
-    "prestart": "node scripts/check-node.js && node scripts/build-web.js",
-    "web": "node server/index.js --web",
-    "preweb": "node scripts/check-node.js && node scripts/build-web.js",
+    "start": "node scripts/rust.js start",
+    "prestart": "node scripts/check-node.js",
+    "web": "node scripts/rust.js web",
+    "preweb": "node scripts/check-node.js",
     "build": "node scripts/build-web.js",
     "watch": "node scripts/build-web.js --watch",
     "test": "node test/run-all.js",
@@ -18,13 +18,6 @@
     "install-desktop": "sh scripts/install-desktop.sh",
     "setup-ubuntu": "bash scripts/setup-ubuntu.sh",
     "setup-openbsd": "sh scripts/setup-openbsd.sh"
-  },
-  "dependencies": {
-    "imapflow": "2.5.2",
-    "irc-framework": "4.14.0",
-    "mailparser": "3.9.40",
-    "nodemailer": "10.1.2",
-    "ws": "8.22.0"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "6.20.3",
@@ -47,12 +40,10 @@
     "esbuild": "0.28.2",
     "hoodiecrow-imap": "3.3.1",
     "markdown-it": "15.0.3",
-    "smtp-server": "3.19.23"
+    "smtp-server": "3.19.23",
+    "ws": "8.22.0"
   },
   "engines": {
     "node": ">=22.12"
-  },
-  "optionalDependencies": {
-    "@lydell/node-pty": "1.2.0-beta.18"
   }
 }

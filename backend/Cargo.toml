@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-2.0-only"
-description = "MHDE's backend in Rust, taking over from server/ one group of methods at a time"
+description = "MHDE's backend: files, builds, terminals, the debugger, lessons, git, mail and IRC for its window"
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }

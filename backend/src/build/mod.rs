@@ -497,10 +497,14 @@ pub fn write(file: &Path, text: &str) -> Result<(), String> {
 /// What a program built with these flags should be run with. OpenBSD's strict
 /// malloc stands in for AddressSanitizer there; on Windows AddressSanitizer
 /// has no leak checker, and asking for one is an error.
-pub fn run_env(flags: &[String]) -> impl Iterator<Item = (&'static str, &'static str)> {
+pub fn run_env(flags: &[String]) -> impl Iterator<Item = (&'static str, &'static str)> + use<> {
+    run_env_on(&system::NAME, flags)
+}
+
+fn run_env_on(system: &str, flags: &[String]) -> impl Iterator<Item = (&'static str, &'static str)> + use<> {
     let has = |what: &str| flags.iter().any(|f| f.strip_prefix("-fsanitize=").is_some_and(|k| k.contains(what)));
-    let openbsd = (system::openbsd() && has("")).then_some(("MALLOC_OPTIONS", "S"));
-    let windows = (system::windows() && has("address")).then_some(("ASAN_OPTIONS", "detect_leaks=0:abort_on_error=0"));
+    let openbsd = (system == "openbsd" && has("")).then_some(("MALLOC_OPTIONS", "S"));
+    let windows = (system == "win32" && has("address")).then_some(("ASAN_OPTIONS", "detect_leaks=0:abort_on_error=0"));
     openbsd.into_iter().chain(windows)
 }
 
@@ -530,4 +534,18 @@ struct Summary {
 
 fn now() -> i64 {
     jiff::Timestamp::now().as_millisecond()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_sanitized_programs_run_with() {
+        let on = |system: &str, flag: &str| run_env_on(system, &[flag.to_string()]).collect::<Vec<_>>();
+        assert_eq!(on("openbsd", "-fsanitize=undefined"), [("MALLOC_OPTIONS", "S")]);
+        assert_eq!(on("win32", "-fsanitize=address,undefined"), [("ASAN_OPTIONS", "detect_leaks=0:abort_on_error=0")]);
+        assert_eq!(on("openbsd", "-O2"), []);
+        assert_eq!(on("linux", "-fsanitize=address"), []);
+    }
 }

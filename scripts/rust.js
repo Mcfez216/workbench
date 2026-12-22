@@ -1,10 +1,11 @@
 'use strict';
-// The Rust parts, from npm: the backend (backend/) and the window (window/).
-//   npm run rust build    compile them
-//   npm run rust start    the app in the Rust window (npm start does the same)
-//   npm run rust web      the same in a browser (needs only the backend)
-//   npm run rust test     cargo test, then npm test's tests against the backend,
-//                         and the window used on a virtual screen (Linux)
+// Compiles MHDE (Rust: the backend in backend/, its window in window/) and
+// starts it, from npm:
+//   npm run rust build    compile both
+//   npm start             bring them up to date, and open the app
+//   npm run web           the same, for a browser: prints its address
+//   npm run rust test     cargo test, npm test's tests, and the window used on a
+//                         virtual screen (Linux)
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -14,7 +15,7 @@ const ROOT = path.join(__dirname, '..');
 const WIN = process.platform === 'win32';
 const OUT = path.join(ROOT, 'window', 'target', 'release');
 const WINDOW = path.join(OUT, WIN ? 'mhde.exe' : 'mhde');
-const env = { ...process.env, MHDE_BACKEND: 'rust' };
+const env = { ...process.env };
 // a desktop launcher doesn't read your shell's files, where rustup puts this
 const CARGO = path.join(process.env.CARGO_HOME || path.join(os.homedir(), '.cargo'), 'bin');
 const PATH = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
@@ -32,6 +33,14 @@ function run(cmd, args) {
 }
 const cargoArgs = (what, crate) => [what, '--release', '--manifest-path', path.join(crate, 'Cargo.toml')];
 const node = (...file) => run(process.execPath, [path.join(ROOT, ...file)]);
+
+// The backend that was built last, so that you never run (or test) an old one
+function backend() {
+  if (process.env.MHDE_BACKEND_BIN) return process.env.MHDE_BACKEND_BIN;
+  const built = ['release', 'debug'].map((kind) => path.join(ROOT, 'backend', 'target', kind, WIN ? 'mhde-backend.exe' : 'mhde-backend')).filter((p) => fs.existsSync(p));
+  if (!built.length) throw new Error('MHDE isn\'t compiled yet: run "npm run rust build"');
+  return built.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+}
 
 // Why the window can't be compiled here, or null
 function windowProblem() {
@@ -74,16 +83,21 @@ function buildWindow() {
 // The window, brought up to date first (a moment, when nothing changed)
 function start() {
   const first = !fs.existsSync(WINDOW);
-  if (first) console.log('Building MHDE\'s window: a few minutes, only the first time...');
-  const backend = attempt('cargo', cargoArgs('build', 'backend'));
-  // no Rust here (any more): what was built before still works
-  const ready = backend.missing ? !first : backend.ok && buildWindow();
+  if (first) console.log('Compiling MHDE: a few minutes, only the first time...');
+  // CPW_APP_WINDOW=1 opens a browser's window anywhere (backend/src/browser.rs),
+  // which is what OpenBSD, FreeBSD and macOS always get
+  const own = !process.env.CPW_APP_WINDOW;
+  const built = attempt('cargo', cargoArgs('build', 'backend'));
+  if (!built.ok && !built.missing) process.exit(built.code);
+  if (built.missing) {
+    // no Rust here (any more): what was built before still works
+    try { backend(); } catch (e) { console.error('MHDE is made with Rust, which isn\'t installed (or not on PATH): https://rustup.rs'); process.exit(1); }
+  }
+  const window = own && (built.missing ? !first : buildWindow());
   node('scripts', 'build-web.js');
-  if (ready) return run(WINDOW, ['--root', ROOT, '--node', process.execPath]);
-  if (backend.missing) console.log('Rust isn\'t installed, and MHDE\'s own window is made with it: https://rustup.rs');
-  console.log('Opening MHDE in a browser window instead.');
-  if (!backend.ok) env.MHDE_BACKEND = 'node';
-  return node('scripts', 'app-window.js');
+  if (window) return run(WINDOW, ['--root', ROOT]);
+  if (own) console.log('Opening MHDE in a browser window instead.');
+  return run(backend(), ['--root', ROOT, '--window']);
 }
 
 function main(what) {
@@ -94,10 +108,10 @@ function main(what) {
   const haveWindow = what !== 'web' && buildWindow();
   if (what === 'build') { if (!haveWindow) process.exitCode = 3; return undefined; }   // 3: the backend is fine, the window isn't there
   node('scripts', 'build-web.js');
-  if (what === 'web') { process.env.MHDE_BACKEND = 'rust'; run(...require('../server/launch').command()); }
-  if (what === 'test') { node('test', 'parity.js'); node('test', 'run-all.js'); if (haveWindow) { run('cargo', cargoArgs('test', 'window')); node('test', 'window-smoke.js'); } }
+  if (what === 'web') { run(backend(), ['--root', ROOT]); }
+  if (what === 'test') { node('test', 'run-all.js'); if (haveWindow) { run('cargo', cargoArgs('test', 'window')); node('test', 'window-smoke.js'); } }
   return undefined;
 }
 
-module.exports = { WINDOW, webviewLoader, start };
+module.exports = { ROOT, WINDOW, backend, webviewLoader };
 if (require.main === module) main(process.argv[2] || 'build');

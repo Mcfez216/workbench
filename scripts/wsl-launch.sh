@@ -136,7 +136,7 @@ fi
 URLF="$STATE/url"
 rm -f "$URLF"
 node scripts/build-web.js >>"$LOG" 2>&1
-CPW_URL_FILE="$URLF" node server/index.js --web >>"$LOG" 2>&1 &
+CPW_URL_FILE="$URLF" backend/target/release/mhde-backend >>"$LOG" 2>&1 &
 pid=$!
 for _ in $(seq 1 100); do [ -s "$URLF" ] && break; kill -0 $pid 2>/dev/null || break; sleep 0.1; done
 if [ ! -s "$URLF" ]; then

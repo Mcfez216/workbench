@@ -23,8 +23,8 @@ use serde_json::json;
 use crate::paths::{abs, name, text};
 use crate::rpc::{Answer, answer};
 
-/// The methods this file answers. (files.counterpart still belongs to
-/// server/project.js, so "everything that starts with files." would be wrong.)
+/// The methods this file answers. (files.counterpart is in
+/// `project`, so "everything that starts with files." would be wrong.)
 pub const METHODS: &[&str] = &[
     "files.copyDir", "files.list", "files.read", "files.write", "files.stat",
     "files.create", "files.rename", "files.trash", "files.index", "files.grep",

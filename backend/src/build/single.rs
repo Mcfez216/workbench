@@ -75,17 +75,22 @@ fn without(flags: Vec<String>, starts: &[&str]) -> Vec<String> {
 /// leak checker. OpenBSD, and gcc on Windows, have no sanitizer runtime at all:
 /// there undefined behaviour stops the program on the spot, and that's it.
 pub fn sanitizer_flags(flags: Vec<String>, cc: &str) -> Result<Vec<String>, String> {
-    if !system::windows() && !system::openbsd() {
+    sanitizer_flags_on(&system::NAME, flags, cc)
+}
+
+fn sanitizer_flags_on(system: &str, flags: Vec<String>, cc: &str) -> Result<Vec<String>, String> {
+    let windows = system == "win32";
+    if !windows && system != "openbsd" {
         return Ok(flags);
     }
     let gcc = ["g++", "gcc", "c++", "cc"].contains(&name(Path::new(cc)).trim_end_matches(".exe"));
-    let windows_clang = system::windows() && !gcc;
+    let windows_clang = windows && !gcc;
     let gone: &[&str] = if windows_clang { &["leak"] } else { &["address", "leak", "memory", "thread", "kernel-address", "hwaddress", "undefined"] };
     let (mut out, mut undefined) = (vec![], false);
     for f in flags {
         if let Some(kinds) = f.strip_prefix("-fsanitize=") {
             if !windows_clang && kinds.split(',').any(|k| k == "fuzzer") {
-                return Err(if system::windows() { "Fuzzing needs clang (the default compiler on Windows): choose clang in Settings → Build" } else { "libFuzzer isn't available on OpenBSD: fuzz on Linux (or WSL), or try AFL++ from packages (afl++)" }.into());
+                return Err(if windows { "Fuzzing needs clang (the default compiler on Windows): choose clang in Settings → Build" } else { "libFuzzer isn't available on OpenBSD: fuzz on Linux (or WSL), or try AFL++ from packages (afl++)" }.into());
             }
             undefined |= !windows_clang && kinds.split(',').any(|k| k == "undefined");
             let rest: Vec<&str> = kinds.split(',').filter(|k| !gone.contains(k)).collect();
@@ -416,4 +421,23 @@ pub fn dos_run(program: &Path) -> Result<Value, String> {
     let mut child = cmd.spawn().map_err(|e| format!("DOSBox-X didn't start: {e}"))?;
     std::thread::spawn(move || child.wait());
     Ok(true.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitizers_each_system_has() {
+        let on = |system: &str, cc: &str, flags: &str| sanitizer_flags_on(system, flags.split(' ').map(String::from).collect(), cc).map(|f| f.join(" "));
+        let ask = "-Wall -g -fsanitize=address,undefined -fno-sanitize-recover=all";
+        assert_eq!(on("linux", "g++", ask).unwrap(), ask);
+        assert_eq!(on("win32", "clang++", ask).unwrap(), ask);
+        assert_eq!(on("win32", "clang", "-fsanitize=address,leak").unwrap(), "-fsanitize=address");
+        for (system, cc) in [("openbsd", "clang++"), ("win32", "g++"), ("win32", "gcc.exe")] {
+            assert_eq!(on(system, cc, ask).unwrap(), "-Wall -g -fsanitize=undefined -fsanitize-trap=undefined", "{system} {cc}");
+        }
+        assert_eq!(on("openbsd", "clang", "-O2").unwrap(), "-O2");
+        assert!(on("openbsd", "clang", "-fsanitize=fuzzer,address").unwrap_err().contains("libFuzzer isn't available on OpenBSD"));
+    }
 }

@@ -253,25 +253,28 @@ impl Imap {
         Ok(())
     }
 
-    /// Wait until the server says there's new mail (the count, then)
-    pub async fn idle(&mut self) -> Result<u32, String> {
+    /// Ask to be told about new mail. Not to be dropped half way, unlike the
+    /// waiting itself: the server has to have heard it before it hears DONE.
+    pub async fn start_idling(&mut self) -> Result<(), String> {
         self.last += 1;
         self.send(&format!("m{} IDLE", self.last)).await?;
-        let before = self.count;
         loop {
-            let said = self.next().await?;
-            if said.tag == "*" {
-                let said = parts(&said.rest);
-                self.note(&said);
-                if self.count > before {
-                    return Ok(self.count);
-                }
-            } else if said.tag != "+" {
-                return Err("the mail server won't idle".into());
+            let said = self.patiently().await?;
+            match said.tag.as_str() {
+                "+" => return Ok(()),
+                "*" => self.note(&parts(&said.rest)),
+                _ => return Err("the mail server won't idle".into()),
             }
         }
     }
-    /// To be done after `idle`, even if that was dropped half way
+    /// Wait until there are more messages than `before`
+    pub async fn news(&mut self, before: u32) -> Result<u32, String> {
+        while self.count <= before {
+            let said = self.next().await?;
+            self.note(&parts(&said.rest));
+        }
+        Ok(self.count)
+    }
     pub async fn stop_idling(&mut self) -> Result<(), String> {
         self.send("DONE").await?;
         let tag = format!("m{}", self.last);

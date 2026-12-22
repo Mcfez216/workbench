@@ -20,10 +20,8 @@ pub struct Address {
 
 /// What to start, and with what
 pub struct Parts {
-    /// The app's folder: the one with server/ and web/ in it
+    /// The app's folder: the one with web/ in it
     pub root: PathBuf,
-    /// The Node.js program, for the half that isn't Rust yet
-    pub node: PathBuf,
     pub log: PathBuf,
 }
 
@@ -41,7 +39,7 @@ impl Parts {
     pub fn start(&self) -> Result<(Backend, Address), String> {
         let program = self.program()?;
         let mut cmd = Command::new(&program);
-        cmd.arg("--root").arg(&self.root).arg("--node").arg(&self.node).arg("--child");
+        cmd.arg("--root").arg(&self.root).arg("--child");
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
         #[cfg(windows)]
         {

@@ -2,9 +2,6 @@
 //! Windows). They outlive the window: reload it and they're still there, with
 //! their recent output played back.
 //!
-//! What to run in a new one (which shell, with which environment) is still
-//! worked out in Node, by server/pty.js; the rest is here.
-//!
 //! Reading, writing and waiting for a program all block, so each terminal has
 //! three threads:
 //!
@@ -22,7 +19,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use portable_pty::{Child, ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::parse::Parser;
@@ -49,8 +46,7 @@ const PATIENCE: Duration = Duration::from_secs(2);
 const WHERE_IS_THE_CURSOR: &str = "\x1b[6n";
 const CURSOR_IS_HERE: &str = "\x1b[1;1R";
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct Open {
     cwd: String,
     title: String,

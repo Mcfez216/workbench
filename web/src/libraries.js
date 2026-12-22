@@ -1,4 +1,4 @@
-// Add a library (server/libraries.js): crates for Rust, CMake-downloaded
+// Add a library (backend/src/libraries.rs): crates for Rust, CMake-downloaded
 // libraries for C and C++. Build → Add a library..., or the palette.
 
 import { call } from './rpc.js';

@@ -1,6 +1,25 @@
 //! Tool output into a Problems list: compilers, linkers, CMake, test programs,
-//! sanitizers, Rust. The same rules as server/parse.js, whose opening comment
-//! has an example of each shape.
+//! sanitizers, Rust. What each looks like:
+//!
+//! ```text
+//!   g++ / clang++   file.cpp:12:5: error: expected ';' before 'return'
+//!                   (the "note:" lines after an error are kept with it)
+//!   ld              main.cpp:7:(.text+0x1a): undefined reference to `calc::add(int, int)'
+//!   CMake           CMake Error at CMakeLists.txt:12 (add_executable):
+//!   Catch2          /path/test_text_stats.cpp:14: FAILED:
+//!   ASan / LSan     ==123==ERROR: AddressSanitizer: heap-use-after-free ...
+//!                       #0 0x55d1 in main /path/scratch.cpp:9:12
+//!   UBSan           /path/scratch.cpp:6:8: runtime error: signed integer overflow
+//!   clang-tidy      same shape as the compiler, with [check-name] at the end
+//!   cppcheck        our --template gives the compiler's shape too
+//!   Open Watcom     hello.cpp(12): Error! E029: col(5) symbol 'x' has not been declared
+//!   rustc / cargo   error[E0382]: borrow of moved value: `s`
+//!                     --> src/main.rs:5:20       (the location is on the next lines)
+//!                     = help: consider cloning the value
+//!   Rust panics     thread 'main' panicked at src/main.rs:4:5:
+//!                   index out of bounds: the len is 3 but the index is 7
+//!                   (a failing #[test] panics the same way)
+//! ```
 //!
 //! Most tools put a problem on one line. Some don't, and those are why
 //! [`Parser`] remembers things between lines: [`Pending`] for a problem whose

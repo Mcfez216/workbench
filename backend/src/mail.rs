@@ -157,9 +157,13 @@ impl Mail {
             if self.asking.load(Ordering::SeqCst) > 0 {
                 return;
             }
-            let news = tokio::select! {
-                news = timeout(IDLE_FOR, imap.idle()) => news.unwrap_or(Ok(0)),
-                _ = self.make_way.notified() => Ok(0),
+            let before = imap.count;
+            let news = match imap.start_idling().await {
+                Ok(()) => tokio::select! {
+                    news = timeout(IDLE_FOR, imap.news(before)) => news.unwrap_or(Ok(0)),
+                    _ = self.make_way.notified() => Ok(0),
+                },
+                Err(e) => Err(e),
             };
             let fine = match news {
                 Ok(count) => {
@@ -407,5 +411,45 @@ mod tests {
         assert_eq!(shown(&raw)["text"], "> a\n\nсамый long\n");
         assert!(compose("jo@x.org".parse().unwrap(), "nobody", "", "", "", "", &Value::Null, "<i@d>").is_err());
         assert!(!message_id("jo@example.org").unwrap().contains(' ') && message_id("jo@example.org").unwrap().ends_with("@example.org>"));
+    }
+
+    /// One question straight after another, each while the wait for new mail is
+    /// starting, going on, or just told to make way
+    #[tokio::test]
+    async fn waiting_for_mail_makes_way_for_questions() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (r, mut w) = l.accept().await.unwrap().0.into_split();
+            let mut lines = BufReader::new(r).lines();
+            w.write_all(b"* OK hello\r\n").await.unwrap();
+            let mut idling = None;
+            while let Some(line) = lines.next_line().await.unwrap() {
+                let answer = match (idling.take(), line.split_once(' ')) {
+                    // it only knows DONE while it's idling, as a real one
+                    (Some(tag), None) if line == "DONE" => format!("{tag} OK done\r\n"),
+                    (None, Some((tag, "IDLE"))) => {
+                        idling = Some(tag.to_string());
+                        "+ idling\r\n".into()
+                    }
+                    (None, Some((tag, "CAPABILITY"))) => format!("* CAPABILITY IMAP4rev1 IDLE\r\n{tag} OK done\r\n"),
+                    (None, Some((tag, c))) if c.starts_with("SELECT") => format!("* 1 EXISTS\r\n{tag} OK done\r\n"),
+                    (None, Some((tag, _))) => format!("{tag} OK done\r\n"),
+                    _ => return,
+                };
+                w.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        let mail = Mail::new(Arc::new(Config::usual()), Arc::new(Windows::default()));
+        *mail.imap.lock().await = Some(Imap::connect("127.0.0.1", port, false, "jo", "x").await.unwrap());
+        for i in 0..200u64 {
+            let asked = timeout(Duration::from_secs(5), mail.ask(Some("INBOX"), &|_| "NOOP".into())).await;
+            asked.expect("no answer").unwrap();
+            if i % 10 == 0 {
+                tokio::time::sleep(Duration::from_millis(i / 40)).await;
+            }
+        }
+        mail.disconnect().await;
     }
 }
