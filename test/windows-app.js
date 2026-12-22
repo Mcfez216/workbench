@@ -46,10 +46,24 @@ async function until(what, fn, ms = 20000) {
   }
 }
 const running = () => ps('Get-CimInstance Win32_Process | Where-Object { $_.Name -in "mhde.exe","mhde-backend.exe" -or ($_.Name -eq "node.exe" -and $_.CommandLine -like "*bridge.js*") } | ForEach-Object { $_.Name }').split(/\s+/).filter(Boolean);
+const stopAll = () => spawnSync('taskkill', ['/F', '/IM', 'mhde.exe', '/IM', 'mhde-backend.exe']);
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return ''; } };
 
 // GitHub shows these beside the run
 const note = (kind, title, text) => console.log(`::${kind} title=${title.replace(/[:,\r\n]/g, ' ')}::${text.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A').slice(0, 3500)}`);
+
+// It crashed: once more, with names in it, under gdb
+function crashTrace(app) {
+  const target = path.join(os.tmpdir(), 'mhde-named');
+  const tools = path.join(app, '..', 'tools');
+  const env = { ...process.env, CARGO_TARGET_DIR: target, CARGO_PROFILE_RELEASE_STRIP: 'none', CARGO_PROFILE_RELEASE_DEBUG: 'line-tables-only', CARGO_HOME: path.join(tools, 'cargo'), RUSTUP_HOME: path.join(tools, 'rustup'), PATH: `${path.join(tools, 'cargo', 'bin')};${path.join(tools, 'w64devkit', 'bin')};${process.env.PATH}` };
+  spawnSync('cargo', ['build', '--release', '--manifest-path', path.join(app, 'window', 'Cargo.toml')], { env, stdio: 'inherit' });
+  const out = path.join(target, 'release');
+  fs.copyFileSync(path.join(app, 'window', 'target', 'release', 'WebView2Loader.dll'), path.join(out, 'WebView2Loader.dll'));
+  const r = spawnSync('gdb', ['-batch', '-ex', 'set confirm off', '-ex', 'run', '-ex', 'bt 40', '-ex', 'x/3i $pc', '-ex', 'info registers', '--args', path.join(out, 'mhde.exe'), '--root', app], { env, encoding: 'utf8', timeout: 90000 });
+  const said = (r.stdout + r.stderr).split('\n').filter((l) => !/^\[New Thread|^\[Thread|^warning: /.test(l)).join('\n');
+  note('error', 'the crash', said.slice(-3500));
+}
 
 (async () => {
   const link = ps('$l = Get-ChildItem "$([Environment]::GetFolderPath("Programs"))" -Recurse -Filter "McFez*.lnk" | Select-Object -First 1; $s = (New-Object -ComObject WScript.Shell).CreateShortcut($l.FullName); $s.TargetPath + "|" + $s.Arguments + "|" + $s.WorkingDirectory');
@@ -99,7 +113,8 @@ const note = (kind, title, text) => console.log(`::${kind} title=${title.replace
   });
   if (!page) {
     note('error', 'what it said', `start.log:\n${read(path.join(data, 'start.log'))}\nbackend.log:\n${read(path.join(data, 'backend.log'))}\nrunning: ${running()}`);
-    ps('Stop-Process -Name mhde,mhde-backend -Force -ErrorAction SilentlyContinue');
+    if (ended > 255) crashTrace(dir);
+    stopAll();
     process.exit(1);
   }
 
@@ -171,7 +186,7 @@ const note = (kind, title, text) => console.log(`::${kind} title=${title.replace
   });
 
   if (failed) note('notice', 'backend.log', read(path.join(data, 'backend.log')).slice(-3000) || '(empty)');
-  ps('Stop-Process -Name mhde,mhde-backend -Force -ErrorAction SilentlyContinue');
+  stopAll();
   note(failed ? 'error' : 'notice', 'MHDE on Windows', `${pass.length} of ${pass.length + failed} steps passed\n${pass.join('\n')}`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { note('error', 'windows-app', e.stack || String(e)); process.exit(1); });
