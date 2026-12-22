@@ -215,7 +215,7 @@ function crashTrace(app) {
     stopAll();
     const nodes = () => ps('Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "bridge.js|index.js|app-window.js|mhde-backend" -and $_.Name -ne "powershell.exe" } | ForEach-Object { $_.Name }').split(/\s+/).filter(Boolean);
     ps('Invoke-Item (Get-ChildItem "$([Environment]::GetFolderPath("Programs"))" -Recurse -Filter "MHDE in an Edge window.lnk" | Select-Object -First 1).FullName');
-    const edge = () => ps('Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match "MHDE" } | ForEach-Object { $_.Id }');
+    const edge = () => ps('Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match "MHDE" } | ForEach-Object { $_.Id }; exit 0');   // 0: none yet isn't an error
     await until('Edge\'s window', edge, 40000).catch((e) => { throw new Error(`${e.message}; windows: ${windows()}; running: ${nodes()}; ${read(path.join(os.homedir(), '.local', 'state', 'cpp-path-workbench', 'window.log')).slice(-1000)}`); });
     await wait(4000);
     ps(`Stop-Process -Force -Id ${edge().split(/\s+/)[0]}`);
