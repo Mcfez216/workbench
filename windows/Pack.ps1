@@ -31,7 +31,7 @@ $copy = Join-Path $stage 'app'
 $top = Join-Path $stage 'top'
 New-Item -ItemType Directory -Force -Path $copy, (Join-Path $top 'windows') | Out-Null
 
-& robocopy.exe $App $copy /E /XD (Join-Path $App 'backend\target') (Join-Path $App 'window\target') /NFL /NDL /NJH /NJS /NP | Out-Null
+& robocopy.exe $App $copy /E /XD (Join-Path $App 'backend\target') (Join-Path $App 'window\target') (Join-Path $App 'page\target') (Join-Path $App 'make\target') /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy exit $LASTEXITCODE" }
 foreach ($f in @('backend\target\release\mhde-backend.exe', 'window\target\release\mhde.exe', 'window\target\release\WebView2Loader.dll')) {
     $to = Join-Path $copy $f
@@ -44,7 +44,7 @@ $commit, $date = (& git.exe -C $Repo log -1 '--format=%H %ct') -split ' '
 if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'not a git checkout' }
 [IO.File]::WriteAllText((Join-Path $copy 'build.json'), "{`"commit`":`"$commit`",`"date`":$date}`n")
 
-# The licences of the Rust crates inside the two programs
+# The licences of the Rust crates inside the programs
 $env:RUSTUP_HOME = Join-Path $Tools 'rustup'
 $env:CARGO_HOME = Join-Path $Tools 'cargo'
 $env:Path = "$(Join-Path $Tools 'cargo\bin');$env:Path"

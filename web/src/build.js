@@ -411,7 +411,7 @@ function openSandbox(snippetName) {
       tsanBtn.addEventListener('click', () => runSandbox('tsan'));
       const asmBtn = h('button', { class: 'btn', type: 'button', title: 'What the compiler made of it (Ctrl+Shift+A)', 'aria-pressed': 'false' }, 'Assembly');
       const cmpBtn = h('button', { class: 'btn', type: 'button', title: 'The assembly two ways, side by side: gcc against clang, -O0 against -O2' }, 'Compare');
-      cmpBtn.addEventListener('click', () => import('./asmcompare.js').then((m) => m.openCompare()));
+      cmpBtn.addEventListener('click', () => runCommand('sandbox.compare'));
       this.asmBtn = asmBtn;
       this.fileLabel = h('span', { class: 'sb-file' });
       this.langSwitch = langSwitch();

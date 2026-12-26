@@ -1,0 +1,71 @@
+//! What's inside MHDE's window, in Rust. The browser runs it as WebAssembly;
+//! make/ builds it. The modules that haven't moved yet are in web/src.
+
+mod app;
+mod asm_compare;
+mod compare;
+mod compare_data;
+mod desktop;
+mod dom;
+mod drills;
+mod habits;
+mod irc;
+mod judge;
+mod libraries;
+mod music;
+mod palette;
+mod progress;
+mod reference;
+mod reference_data;
+mod revise;
+mod russian;
+mod russian_data;
+mod stop;
+mod update;
+mod welcome;
+mod welcome_data;
+
+use wasm_bindgen::prelude::*;
+
+/// The window is built: add what's here to it
+#[wasm_bindgen]
+pub fn start() {
+    std::panic::set_hook(Box::new(|info| js_sys::Reflect::apply(&console_error(), &JsValue::UNDEFINED, &js_sys::Array::of1(&info.to_string().into())).map(drop).unwrap_or(())));
+    desktop::init();
+    music::init();
+    progress::init();
+    drills::init();
+    asm_compare::init();
+    russian::init();
+    compare::init();
+    reference::init();
+    palette::init();
+    libraries::init();
+    revise::init();
+    judge::init();
+    habits::init();
+    irc::init();
+    welcome::init();
+    update::init();
+}
+
+/// The toolbar is there too
+#[wasm_bindgen(js_name = startStop)]
+pub fn start_stop() {
+    stop::init();
+}
+
+/// From the settings
+#[wasm_bindgen(js_name = setMusic)]
+pub fn set_music(url: Option<String>, place: Option<String>, wsl: bool) {
+    music::set(url, place, wsl);
+}
+
+#[wasm_bindgen(js_name = lookForUpdates)]
+pub async fn look_for_updates() {
+    update::look().await;
+}
+
+fn console_error() -> js_sys::Function {
+    app::get(&app::get(&js_sys::global(), "console"), "error").into()
+}

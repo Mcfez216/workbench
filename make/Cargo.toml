@@ -1,0 +1,11 @@
+[package]
+name = "mhde-make"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-2.0-only"
+description = "Makes MHDE's page: compiles page/ to WebAssembly"
+publish = false
+
+[dependencies]
+wasm-bindgen-cli-support = "=0.2.131"

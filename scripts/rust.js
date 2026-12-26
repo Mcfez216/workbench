@@ -103,7 +103,7 @@ function start() {
 function main(what) {
   if (!['build', 'start', 'web', 'test'].includes(what)) { console.error('npm run rust build | start | web | test'); process.exit(1); }
   if (what === 'start') return start();
-  if (what === 'test') run('cargo', cargoArgs('test', 'backend'));
+  if (what === 'test') { run('cargo', cargoArgs('test', 'backend')); run('cargo', cargoArgs('test', 'page')); }
   run('cargo', cargoArgs('build', 'backend'));
   const haveWindow = what !== 'web' && buildWindow();
   if (what === 'build') { if (!haveWindow) process.exitCode = 3; return undefined; }   // 3: the backend is fine, the window isn't there
@@ -113,5 +113,5 @@ function main(what) {
   return undefined;
 }
 
-module.exports = { ROOT, WINDOW, backend, webviewLoader };
+module.exports = { ROOT, WINDOW, env, backend, webviewLoader };
 if (require.main === module) main(process.argv[2] || 'build');

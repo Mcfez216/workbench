@@ -420,7 +420,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($ReadyMade, $fresh)
 } catch { Fail "Unpacking the app failed: $($_.Exception.Message)`n    Download MHDE-Windows.zip again, and check there's 2 GB free." }
-foreach ($f in @('package.json', 'web\dist\app.js', 'window\target\release\mhde.exe', 'window\target\release\WebView2Loader.dll', 'backend\target\release\mhde-backend.exe', 'node_modules\ws\package.json')) {
+foreach ($f in @('package.json', 'web\dist\app.js', 'web\dist\page\page_bg.wasm', 'window\target\release\mhde.exe', 'window\target\release\WebView2Loader.dll', 'backend\target\release\mhde-backend.exe', 'node_modules\ws\package.json')) {
     if (-not (Test-Path (Join-Path $fresh $f))) { Fail "$f is missing from the download. An antivirus may have taken it; otherwise download MHDE-Windows.zip again." }
 }
 if (Test-Path -LiteralPath $App) {
@@ -441,7 +441,7 @@ if (-not (Test-Path (Join-Path $Source 'package.json'))) { Fail "Can't find the 
 New-Item -ItemType Directory -Force -Path $App | Out-Null
 # /MIR: the same files as the download; node_modules and the built page are
 # kept (they're made here), and so are your settings, which live elsewhere
-& robocopy.exe $Source $App /MIR /XD node_modules .git dist (Join-Path $Source 'backend\target') (Join-Path $Source 'window\target') (Join-Path $App 'backend\target') (Join-Path $App 'window\target') /XF '*.log' /NFL /NDL /NJH /NJS /NP | Out-Null
+& robocopy.exe $Source $App /MIR /XD node_modules .git dist (Join-Path $Source 'backend\target') (Join-Path $Source 'window\target') (Join-Path $Source 'page\target') (Join-Path $Source 'make\target') (Join-Path $App 'backend\target') (Join-Path $App 'window\target') (Join-Path $App 'page\target') (Join-Path $App 'make\target') /XF '*.log' /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { Fail "Copying the app failed (robocopy exit $LASTEXITCODE)." }
 Write-Host "Copied to $App"
 
@@ -463,12 +463,12 @@ try {
         Write-Host 'then run this again with -Proxy http://localhost:3128.'
         Fail "npm install failed (exit $LASTEXITCODE)."
     }
-    & (Join-Path $Tools 'node\node.exe') scripts\build-web.js | Out-Null
-    if ($LASTEXITCODE -ne 0) { Fail 'Building the app''s page failed.' }
     # MHDE itself, compiled here. If only its window doesn't work out, the app
     # still starts, in an Edge window.
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Fail 'MHDE is made with Rust, and Rust isn''t here. Run this again without -NoRust; or use the ready-made download (README).' }
     Say 'Compiling the app, in Rust (a few minutes the first time)'
+    & (Join-Path $Tools 'node\node.exe') scripts\build-web.js
+    if ($LASTEXITCODE -ne 0) { Fail 'Building the app''s page failed (see above).' }
     & (Join-Path $Tools 'node\node.exe') scripts\rust.js build
     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3) { Fail 'MHDE didn''t compile (see above). If it''s open, close it and run this again; or use the ready-made download (README).' }
     else {

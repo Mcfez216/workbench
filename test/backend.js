@@ -1011,14 +1011,7 @@ async function test(name, fn) {
     assert.deepStrictEqual([...new Set(bad)], []);
   });
 
-  await test('Russian: the trainer\'s data is well formed (stress on vowels), phonetic typing works, and the Russian-Path vault makes flashcards', async () => {
-    const ru = await import('../web/src/russian-data.js');
-    assert.strictEqual(ru.ALPHABET.length, 33);
-    assert.ok(ru.WORDS.length >= 200);
-    for (const [w] of ru.WORDS) assert.ok(![...w].some((c, i, a) => c === '́' && !/[аеёиоуыэюя]/i.test(a[i - 1] || '')), w);
-    assert.strictEqual(ru.toCyrillic('Privet, kak dela? shchi yolka'), 'Привет, как дела? щи ёлка');
-    assert.strictEqual(ru.toLatin('Здра́вствуйте'), 'Zdravstvuyte');
-    assert.ok(ru.sameRussian('еж', 'ёж') && ru.sameRussian('приве́т', 'Привет!') && !ru.sameRussian('мат', 'мать'));
+  await test('Russian: the Russian-Path vault makes flashcards (the trainer\'s own tests are in page/src/russian.rs)', async () => {
     const vault = path.join(__dirname, '..', 'vaults', 'Russian-Path');
     const notes = [];
     const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith('.md')) notes.push(p); } };

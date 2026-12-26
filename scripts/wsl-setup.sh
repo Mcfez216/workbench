@@ -36,12 +36,13 @@ fi
 
 say "The app's packages"
 npm install --no-audit --no-fund
+say "The app's page, in Rust"
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 node scripts/build-web.js
 
 # Compiled now, while you can see it happen, instead of on the first start
 # from the Start menu.
 say "The app's window, in Rust (a few minutes the first time)"
-[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 if ! node scripts/rust.js build || [ ! -x window/target/release/mhde ]; then
 	echo "The app's window didn't build: see above. Check the internet connection (and any proxy), then run this again." >&2
 	exit 1

@@ -3,3 +3,5 @@ web/dist/
 *.log
 backend/target/
 window/target/
+page/target/
+make/target/

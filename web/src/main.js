@@ -2,52 +2,37 @@
 // register every part, then put back the tabs you had open.
 
 import { connect, call, on } from './rpc.js';
+import './bridge.js';
+import startPage, * as page from './page/page.js';   // page/, in Rust
 import { h, toast, setHome } from './ui.js';
 import { buildShell, menubar, toolbar, sidebar, panel, tabs, status, command, runCommand } from './layout.js';
 import { THEMES, PALETTES, applyTheme, themeName, usesPixelFont, setThemeLanguage } from './themes.js';
 import { setLanguageConfig, setLanguage, language, otherLanguage, langInfo, toolchainLabel, onLanguageChange, fileLanguage } from './lang.js';
-import { initPalette } from './palette.js';
 import { initNewStuff } from './newstuff.js';
 import { initOutline } from './outline.js';
 import { initStart } from './start.js';
 import { initExercises } from './exercises.js';
 import { initComfort, applyComfort } from './comfort.js';
-import { initProgress } from './progress.js';
 import { initMemviz } from './memviz.js';
 import { initDebugger } from './debugger.js';
 import { initTracks } from './tracks.js';
-import { initLibraries } from './libraries.js';
 import { initCoverage } from './coverage.js';
 import { initProfiler } from './profiler.js';
 import { initOwnership } from './ownership.js';
-import { initStop } from './stop.js';
-import { initDrills } from './drills.js';
-import { initAsmCompare } from './asmcompare.js';
-import { initRussian } from './russian.js';
-import { initCompare } from './compare.js';
-import { initReference } from './reference.js';
 import { initSecurity } from './security.js';
-import { initHabits } from './habits.js';
 import { setConfig, setKeymap, initEditorCommands, openFile } from './editor.js';
 import { initFiles, setRoot, setFolders } from './files.js';
 import { initTerminal, newTerminal } from './terminal.js';
 import { initBuild, openSandbox, langSwitch } from './build.js';
 import { initTests } from './tests.js';
-import { initJudge } from './judge.js';
 import { initGit, refreshGit } from './git.js';
 import { initGuides, openGuide, loadNotes } from './guides.js';
 import { initNotes } from './notes.js';
-import { initRevise } from './revise.js';
-import { initIrc } from './irc.js';
 import { initMail } from './mail.js';
-import { initUpdates, lookForUpdates } from './update.js';
-import { initDesktop, inWindow } from './desktop.js';
-import { initMusic, setMusicUrl, setMusicWhere } from './music.js';
 import { initSettings, onSettingsSaved } from './settings.js';
 
 // The window opened with ?t=<token> (traded for a cookie): keep it out of the address
 if (/[?&]t=/.test(location.search)) history.replaceState(null, '', location.pathname);
-import { initWelcome } from './welcome.js';
 
 let cfg;
 
@@ -127,7 +112,7 @@ const MENUS = [
       { cmd: 'keys.set', args: ['vim'], label: 'Vim (like the vault\'s Neovim)' }, { cmd: 'keys.set', args: ['standard'], label: 'Standard' }, { cmd: 'keys.set', args: ['emacs'], label: 'Emacs' },
     ] },
     { cmd: 'theme.next' }, { cmd: 'font.bigger' }, { cmd: 'font.smaller' }, { sep: true },
-    { cmd: 'view.toolbar' }, { cmd: 'view.sidebar' }, { cmd: 'view.panel' }, { cmd: 'view.files' }, ...(inWindow ? [{ cmd: 'view.fullscreen' }] : []), { sep: true }, { cmd: 'app.settings' },
+    { cmd: 'view.toolbar' }, { cmd: 'view.sidebar' }, { cmd: 'view.panel' }, { cmd: 'view.files' }, ...(window.mhdeWindow ? [{ cmd: 'view.fullscreen' }] : []), { sep: true }, { cmd: 'app.settings' },
   ] },
   { label: 'Help', hot: 'H', items: [{ cmd: 'help.start', label: 'Start screen' }, { cmd: 'help.where' }, { cmd: 'help.welcome' }, { cmd: 'help.keys' }, { cmd: 'app.palette' }, { cmd: 'app.inbox' }, { cmd: 'help.tools' }, { cmd: 'help.reference' }, { cmd: 'help.cppref' }, { cmd: 'help.man' }, { sep: true }, { cmd: 'app.update' }, { cmd: 'help.about' }] },
 ];
@@ -316,6 +301,7 @@ async function restoreSession() {
 
 async function boot() {
   connect();
+  const pageReady = startPage();
   let lost = false;
   on('rpc.closed', () => { if (!lost) { lost = true; status.set('conn', 'backend offline, reconnecting...', { side: 'left', order: 0, cls: 'bad' }); } });
   on('rpc.open', () => { if (lost) { lost = false; status.set('conn', ''); toast('Reconnected', 'ok'); } });
@@ -330,24 +316,24 @@ async function boot() {
   onLanguageChange((l) => setThemeLanguage(l));
   try { await document.fonts.load(`16px "Kernel Path VGA"`); } catch (e) { /* falls back */ }   // the VGA font, from the Kernel Path vault
 
+  await pageReady;
   const root = document.getElementById('app');
   root.textContent = '';
   buildShell(root, FKEYS);
-  initDesktop();
-  initEditorCommands(); initFiles(); initExercises(); initOutline(); initTerminal(); initBuild(); initTests(); initJudge(); initGit(); initGuides(); initNotes(); initRevise();
-  await initIrc(); initMail(); initMusic(); initSettings(); initWelcome(); initPalette(); initNewStuff(); initStart();
-  initComfort(); initProgress(); initMemviz(); initDebugger(); initTracks(); initLibraries(); initCoverage(); initProfiler(); initOwnership(); initDrills(); initAsmCompare(); initRussian(); initCompare(); initReference(); initSecurity(); initHabits(); initUpdates(); appCommands();
+  initEditorCommands(); initFiles(); initExercises(); initOutline(); initTerminal(); initBuild(); initTests(); initGit(); initGuides(); initNotes();
+  initMail(); initSettings(); initNewStuff(); initStart();
+  initComfort(); initMemviz(); initDebugger(); initTracks(); initCoverage(); initProfiler(); initOwnership(); initSecurity(); appCommands();
+  page.start();
   applyComfort(cfg);
   menubar.build(MENUS);
   toolbar.build(TOOLBAR);
-  initStop();
+  page.startStop();
   sidebar.buildHead();
   showLanguage();
   onLanguageChange(() => showLanguage());
   setTheme(cfg.theme);
   setKeymap(cfg.keymap);
-  setMusicUrl(cfg.music.url);
-  setMusicWhere(cfg.music.where, appInfo.distro && appInfo.distro.wsl);
+  page.setMusic(cfg.music.url, cfg.music.where, !!(appInfo.distro && appInfo.distro.wsl));
   if (cfg.workspace) setRoot(cfg.workspace);
   setFolders(cfg.folders || []);
 
@@ -365,7 +351,7 @@ async function boot() {
   onSettingsSaved((saved) => {
     const vaultChanged = vaultKey(saved) !== vaultKey(cfg);
     cfg = saved; setConfig(cfg); setLanguageConfig(cfg); showLanguage(); applyComfort(cfg);
-    setTheme(cfg.theme, cfg.fontSize); setKeymap(cfg.keymap); setMusicUrl(cfg.music.url); setMusicWhere(cfg.music.where, appInfo.distro && appInfo.distro.wsl);
+    setTheme(cfg.theme, cfg.fontSize); setKeymap(cfg.keymap); page.setMusic(cfg.music.url, cfg.music.where, !!(appInfo.distro && appInfo.distro.wsl));
     if (cfg.workspace) setRoot(cfg.workspace);
     setFolders(cfg.folders || []);
     if (vaultChanged) loadNotes();
@@ -375,7 +361,7 @@ async function boot() {
 
   await restoreSession();
   // only the ready-made download looks by itself
-  if (appInfo.build) setTimeout(() => lookForUpdates(cfg), 15000);
+  if (appInfo.build && !(cfg.updates && cfg.updates.check === false)) setTimeout(() => page.lookForUpdates(), 15000);
 }
 
 boot().catch((err) => {

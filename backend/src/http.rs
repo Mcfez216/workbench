@@ -95,6 +95,7 @@ async fn page(State(site): State<Arc<Site>>, uri: Uri) -> Response {
     let mime = match ext {
         "html" => "text/html; charset=utf-8",
         "js" => "text/javascript; charset=utf-8",
+        "wasm" => "application/wasm",
         "css" => "text/css; charset=utf-8",
         "ttf" => "font/ttf",
         "svg" => "image/svg+xml",
@@ -107,7 +108,7 @@ async fn page(State(site): State<Arc<Site>>, uri: Uri) -> Response {
     if ext == "html" {
         let socket = site.origin.replace("http", "ws");
         let policy = format!(
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
              font-src 'self' data:; connect-src 'self' {socket}; frame-src 'none'; object-src 'none'; \
              base-uri 'none'; form-action 'none'"
         );

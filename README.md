@@ -376,7 +376,9 @@ desktop's menu. Read it first; `--dry-run` shows what it would do. Then
 `npm start`, or the menu entry.
 
 (The app's backend used to be Node and is now a Rust program. The compiler accepts
-it for OpenBSD, but it hasn't been tried on a real one yet.)
+it for OpenBSD, but it hasn't been tried on a real one yet. OpenBSD's Rust can't make
+WebAssembly, so part of the page is downloaded ready-made from this repository's
+releases: that hasn't been tried there either.)
 
 What's different from Linux:
 
@@ -484,8 +486,12 @@ backend/             the backend in Rust, bound to 127.0.0.1 (see below)
 windows/             Install.ps1 (WSL, Ubuntu, the app, shortcuts) and Launch.vbs (no console window);
                      "Install on Windows.cmd" runs Install.ps1. scripts/wsl-setup.sh and
                      scripts/wsl-launch.sh are their Linux halves
-web/src/             the window: CodeMirror 6, xterm.js, markdown-it, bundled by esbuild
-  lang.js            the C / C++ switch          palette.js   the command palette
+page/                what's inside the window, in Rust: compiled to WebAssembly (see below)
+  src/app.rs         what its modules use of the rest of the window; dom.rs, elements
+make/                compiles page/ and adds what a browser needs to load it
+web/src/             the rest of the inside, still JavaScript: CodeMirror 6, xterm.js, markdown-it, bundled by esbuild
+  bridge.js          what page/ uses of it
+  lang.js            the C / C++ switch
   start.js           the start screen            newstuff.js  New file / New project dialogs
   outline.js         the Outline sidebar         themes.js    the looks, soft and VGA palettes
 test/                npm test
@@ -525,7 +531,7 @@ the exercises, the projects of "Build a real thing" and the drills. It becomes
 part of the program, and `backend/src/learn/` checks your work against it.
 
 To add something of your own: write it in `backend/src/`, send its methods
-there in `rpc.rs`, and call them from `web/src/` with `call('name.method', {...})`.
+there in `rpc.rs`, and call them from `page/src/` with `app::call("name.method", json!({...}))`.
 
 ### The window
 
@@ -544,7 +550,23 @@ There's one window at a time, links open in your browser, F11 is full screen,
 and closing it with unsaved files asks first (you can also save them all and
 quit). Music opens in a window of its own, which has its own cookies, can't talk
 to the app, and only shows YouTube and Google's sign-in.
-`web/src/desktop.js` is the page's side of it.
+`page/src/desktop.rs` is the page's side of it.
+
+### What's inside the window
+
+The tabs, panels and dialogs are a web page, and it's moving from JavaScript to
+Rust a module at a time. `page/` is the part that has moved: the command palette,
+the judge, Revise, the reference, C/C++/Rust side by side, the drills, the Russian
+trainer, the progress map, the assembly comparison, adding a library, the tutorial,
+IRC, checkpoints and the journal, the Stop button, music, updates and closing the
+window. It's compiled to WebAssembly, which
+the web view runs. `web/src/` is what hasn't moved yet, with the editor, the
+terminal and the notes in it.
+
+`npm start` compiles `page/` too. rustup fetches Rust's WebAssembly library by
+itself the first time; where Rust doesn't come from rustup and can't make
+WebAssembly (OpenBSD), the page GitHub compiled is downloaded instead.
+`cargo test` in `page/` runs its tests.
 
 ## Tests
 

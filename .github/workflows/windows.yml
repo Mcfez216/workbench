@@ -127,7 +127,7 @@ jobs:
         run: |
           rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
           $failed = 0
-          foreach ($crate in 'backend', 'window') {
+          foreach ($crate in 'backend', 'window', 'page') {
             cargo +stable-x86_64-pc-windows-gnu test --manifest-path "$crate\Cargo.toml" 2>&1 | Tee-Object "$crate.log"
             if ($LASTEXITCODE -ne 0) { $failed = 1; "::error title=$crate::$((Get-Content "$crate.log" -Tail 60) -join '%0A')" }
           }
@@ -154,6 +154,9 @@ jobs:
         run: |
           exec 2> >(tee err.log >&2)
           trap 'sleep 1; echo "::error title=Publishing::$(tail -c 1500 err.log | tr "\n" " ")"' ERR
+          # the page alone, for systems whose Rust can't make WebAssembly
+          unzip -q MHDE-Windows.zip app.zip && unzip -q app.zip 'web/dist/page/*' && rm app.zip
+          tar -czf page.tar.gz -C web/dist/page page.js page_bg.wasm
           # what Help -> Check for updates reads
           gh api "repos/$GH_REPO/commits?sha=$GITHUB_SHA&per_page=60" > commits.json
           jq --arg sha "$(sha256sum MHDE-Windows.zip | cut -d" " -f1)" --argjson size "$(stat -c %s MHDE-Windows.zip)" \
@@ -172,9 +175,9 @@ jobs:
           if gh release view windows-build > /dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows-build" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             gh release upload windows-build MHDE-Windows.zip --clobber
-            gh release upload windows-build latest.json --clobber
+            gh release upload windows-build page.tar.gz latest.json --clobber
             gh release edit windows-build --notes-file notes.md --prerelease
           else
-            gh release create windows-build MHDE-Windows.zip latest.json --target "$GITHUB_SHA" --title "MHDE for Windows (latest build)" --notes-file notes.md --prerelease
+            gh release create windows-build MHDE-Windows.zip page.tar.gz latest.json --target "$GITHUB_SHA" --title "MHDE for Windows (latest build)" --notes-file notes.md --prerelease
           fi
           echo "::notice title=Published::https://github.com/$GH_REPO/releases/download/windows-build/MHDE-Windows.zip"
