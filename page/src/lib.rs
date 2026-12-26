@@ -5,6 +5,7 @@ mod app;
 mod asm_compare;
 mod compare;
 mod compare_data;
+mod coverage;
 mod desktop;
 mod dom;
 mod drills;
@@ -13,13 +14,16 @@ mod irc;
 mod judge;
 mod libraries;
 mod music;
+mod ownership;
 mod palette;
+mod profiler;
 mod progress;
 mod reference;
 mod reference_data;
 mod revise;
 mod russian;
 mod russian_data;
+mod security;
 mod stop;
 mod update;
 mod welcome;
@@ -46,6 +50,10 @@ pub fn start() {
     habits::init();
     irc::init();
     welcome::init();
+    coverage::init();
+    profiler::init();
+    ownership::init();
+    security::init();
     update::init();
 }
 

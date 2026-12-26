@@ -61,7 +61,7 @@ fn per_function(lines: &[Value]) -> Vec<(String, u32)> {
 
 async fn open() -> Result<(), String> {
     thread_local!(static LAST: RefCell<Option<Shared>> = const { RefCell::new(None) });
-    let Some((lang, source)) = app::sandbox() else {
+    let Some(app::Sandbox { lang, source, .. }) = app::sandbox() else {
         app::toast("Open the sandbox (F4) and write some code first", "error", 3500);
         return Ok(());
     };
@@ -103,8 +103,8 @@ async fn draw(state: Shared) {
     let head = div("asmcmp-head").kid((
         el("strong").kid("The sandbox's code, compiled two ways"),
         button("btn small", "Take the sandbox's code again").click(move || {
-            if let Some((_, source)) = app::sandbox() {
-                again.borrow_mut().source = source;
+            if let Some(sb) = app::sandbox() {
+                again.borrow_mut().source = sb.source;
             }
             spawn_local(draw(again.clone()));
         }),

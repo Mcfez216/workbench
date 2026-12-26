@@ -27,6 +27,10 @@ pub fn later(ms: i32, f: impl FnOnce() + 'static) {
     let _ = window().set_timeout_with_callback_and_timeout_and_arguments_0(Closure::once_into_js(f).unchecked_ref(), ms);
 }
 
+pub fn on_window(event: &str, f: impl FnMut(Event) + 'static) {
+    let _ = window().add_event_listener_with_callback(event, &callback(f));
+}
+
 #[derive(Clone, PartialEq)]
 pub struct El(pub HtmlElement);
 

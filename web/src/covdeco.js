@@ -1,7 +1,7 @@
 // Coverage in the editor: lines that ran get a green mark in the margin,
 // lines that never ran a red one and a faint red background, with the count
 // on hover. No app modules here: editor.js puts it in every C/C++ editor,
-// coverage.js fills it in.
+// page/src/coverage.rs fills it in.
 
 import { StateField, StateEffect, RangeSet } from '@codemirror/state';
 import { EditorView, Decoration, gutter, GutterMarker } from '@codemirror/view';

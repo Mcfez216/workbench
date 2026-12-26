@@ -14,7 +14,7 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::{CustomEvent, Event};
 
 use crate::app::{self, get};
-use crate::dom::{callback, p, window};
+use crate::dom::{on_window, p, window};
 
 const DID: &str = "- Did: ";
 
@@ -179,13 +179,12 @@ pub fn init() {
     app::command("git.goBack", "Go back to a checkpoint...", &[], false, go_back);
     app::command("journal.open", "Project journal (today)", &[], false, journal);
     app::command("test.forFunction", "Write a test for this function", &[], false, test_function);
-    let saved = callback(|e: Event| {
+    on_window("cpw-saved", |e| {
         let file = get(&e.unchecked_ref::<CustomEvent>().detail(), "file").as_string().unwrap_or_default();
         if file.ends_with("/JOURNAL.md") {
             spawn_local(journal_saved(file));
         }
     });
-    let _ = window().add_event_listener_with_callback("cpw-saved", &saved);
 }
 
 #[cfg(test)]

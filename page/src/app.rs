@@ -60,6 +60,22 @@ mod js {
         pub fn command_list() -> JsValue;
         #[wasm_bindgen(js_namespace = mhde)]
         pub fn looks() -> JsValue;
+        #[wasm_bindgen(js_namespace = mhde)]
+        pub fn banned() -> JsValue;
+        #[wasm_bindgen(js_namespace = mhde)]
+        pub fn message(title: &str, text: &str);
+        #[wasm_bindgen(js_namespace = ["mhde", "panel"], js_name = add)]
+        pub fn add_panel(panel: &Object);
+        #[wasm_bindgen(js_namespace = mhde, js_name = goTo)]
+        pub fn go_to(file: &str, line: Option<usize>);
+        #[wasm_bindgen(js_namespace = mhde, js_name = goToSandbox)]
+        pub fn go_to_sandbox(line: usize);
+        #[wasm_bindgen(js_namespace = mhde, js_name = markCoverage)]
+        pub fn mark_coverage(files: &JsValue);
+        #[wasm_bindgen(js_namespace = mhde, js_name = markProfile)]
+        pub fn mark_profile(files: &JsValue, sandbox: Option<&str>, lines: &JsValue);
+        #[wasm_bindgen(js_namespace = mhde, js_name = withTarget)]
+        pub fn with_target(method: &str, more: &JsValue) -> Promise;
         #[wasm_bindgen(js_namespace = ["mhde", "tabs"], js_name = setTitle)]
         pub fn set_title(id: &str, title: &str);
         #[wasm_bindgen(js_namespace = mhde, js_name = workspaceRoot)]
@@ -94,7 +110,7 @@ mod js {
         pub fn finish_run(result: &JsValue, ok: &str, failed: &JsValue);
     }
 }
-pub use js::{active_tab, ago, file_language, highlight, language, markdown, markdown_line, path_text, sandbox_with, show_panel, start_run, workspace};
+pub use js::{active_tab, ago, file_language, go_to, go_to_sandbox, highlight, language, markdown, markdown_line, message, path_text, sandbox_with, show_panel, start_run, workspace};
 
 fn object(fields: &[(&str, JsValue)]) -> Object {
     let o = Object::new();
@@ -114,6 +130,11 @@ pub fn to_js(v: &Value) -> JsValue {
 
 pub fn from_js(v: &JsValue) -> Value {
     JSON::stringify(v).ok().and_then(|s| s.as_string()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
+}
+
+/// As JavaScript sees it, and some of the backend's answers mean it
+pub fn truthy(v: &Value) -> bool {
+    !(v.is_null() || *v == false || *v == "" || v.as_f64() == Some(0.0))
 }
 
 /// What an Error says
@@ -223,6 +244,17 @@ pub fn finish_run(result: &Value, ok: &str, failed: Option<&str>) {
     js::finish_run(&to_js(result), ok, &failed.map_or(JsValue::UNDEFINED, JsValue::from));
 }
 
+/// For the program you're working on (it asks which, if there are several), with
+/// the Build panel. Null if you didn't choose one.
+pub async fn with_target(method: &str, more: Value) -> Result<Value, String> {
+    JsFuture::from(js::with_target(method, &to_js(&more))).await.map(|v| from_js(&v)).map_err(said)
+}
+
+/// The functions that can't be used safely, and why
+pub fn banned() -> Value {
+    from_js(&js::banned())
+}
+
 /// `vault`: its folder, if you know which
 pub fn open_guide(name: &str, vault: Option<&str>) {
     js::open_guide(name, &JsValue::UNDEFINED, &object(&[("vault", vault.map_or(JsValue::UNDEFINED, JsValue::from))]));
@@ -266,10 +298,33 @@ pub fn unsaved() -> Vec<String> {
     js::unsaved().iter().filter_map(|t| t.as_string()).collect()
 }
 
-/// The sandbox's language and code, if it's open
-pub fn sandbox() -> Option<(String, String)> {
+/// The sandbox, if it's open
+pub struct Sandbox {
+    pub lang: String,
+    pub source: String,
+    pub compiler: String,
+    /// The standard, or Rust's edition
+    pub std: String,
+}
+pub fn sandbox() -> Option<Sandbox> {
     let s = js::sandbox();
-    Some((get(&s, "lang").as_string()?, get(&s, "source").as_string()?))
+    let text = |k: &str| get(&s, k).as_string();
+    Some(Sandbox { lang: text("lang")?, source: text("source")?, compiler: text("compiler").unwrap_or_default(), std: text("std").unwrap_or_default() })
+}
+
+/// At the bottom, beside Problems and the terminal
+pub fn add_panel(id: &str, title: &str, draw: impl FnOnce(El) + 'static) {
+    let draw = Closure::once_into_js(move |el: web_sys::HtmlElement| draw(El(el)));
+    js::add_panel(&object(&[("id", id.into()), ("title", title.into()), ("render", draw)]));
+}
+
+/// The numbers beside the lines, in the files that are open: by file, by line
+pub fn mark_coverage(files: &Value) {
+    js::mark_coverage(&to_js(files));
+}
+/// `sandbox`: its language, if `lines` are the sandbox's
+pub fn mark_profile(files: &Value, sandbox: Option<&str>, lines: &Value) {
+    js::mark_profile(&to_js(files), sandbox, &to_js(lines));
 }
 
 /// Where you are in the editor

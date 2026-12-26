@@ -487,6 +487,10 @@ mod tests {
         let windows = crate::rpc::Windows::default();
         let r = runs.stream(Stream::new(cc, args, &dir.0), &windows, |_| {}).await;
         assert_eq!(r.code, 0, "{:?}", r.output);
+        // Windows' stack walker does one program at a time: the other test's
+        // would be over before this one's turn, or this one before that one's
+        static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _mine = TURN.lock().await;
         let sampler = Sampler::new(&runs, "gcc", &dir.0, &out).await.unwrap();
         let r = runs.stream(sampler.attach(Stream::new(&text(&out), vec![], &dir.0)).limit(LIMIT), &windows, |_| {}).await;
         assert_eq!(r.code, 0, "{:?}", r.output);

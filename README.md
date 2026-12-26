@@ -558,7 +558,8 @@ The tabs, panels and dialogs are a web page, and it's moving from JavaScript to
 Rust a module at a time. `page/` is the part that has moved: the command palette,
 the judge, Revise, the reference, C/C++/Rust side by side, the drills, the Russian
 trainer, the progress map, the assembly comparison, adding a library, the tutorial,
-IRC, checkpoints and the journal, the Stop button, music, updates and closing the
+IRC, checkpoints and the journal, the Security menu, the profiler, coverage, the
+ownership view, the Stop button, music, updates and closing the
 window. It's compiled to WebAssembly, which
 the web view runs. `web/src/` is what hasn't moved yet, with the editor, the
 terminal and the notes in it.
