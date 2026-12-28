@@ -74,6 +74,16 @@ mod js {
         pub fn terminal_look() -> JsValue;
         #[wasm_bindgen(js_namespace = mhde, js_name = goTo)]
         pub fn go_to(file: &str, line: Option<usize>);
+        #[wasm_bindgen(js_namespace = mhde, js_name = goTo)]
+        pub fn went_to(file: &str, line: usize) -> Promise;
+        #[wasm_bindgen(js_namespace = ["mhde", "sidebar"], js_name = add)]
+        pub fn add_side(view: &Object);
+        #[wasm_bindgen(js_namespace = ["mhde", "sidebar"], js_name = show)]
+        pub fn show_side(id: &str);
+        #[wasm_bindgen(js_namespace = mhde, js_name = sideShows)]
+        pub fn side_shows(id: &str) -> bool;
+        #[wasm_bindgen(js_namespace = mhde, js_name = onTab)]
+        pub fn on_tab(f: &Function);
         #[wasm_bindgen(js_namespace = mhde, js_name = goToSandbox)]
         pub fn go_to_sandbox(line: usize);
         #[wasm_bindgen(js_namespace = mhde, js_name = markCoverage)]
@@ -116,7 +126,7 @@ mod js {
         pub fn finish_run(result: &JsValue, ok: &str, failed: &JsValue);
     }
 }
-pub use js::{active_tab, ago, file_language, go_to, go_to_sandbox, language, markdown, markdown_line, message, panel_shows, path_text, sandbox_with, show_panel, start_run, toggle_panel, workspace};
+pub use js::{active_tab, ago, file_language, go_to, go_to_sandbox, language, markdown, markdown_line, message, panel_shows, path_text, sandbox_with, show_panel, show_side, side_shows, start_run, toggle_panel, workspace};
 
 pub use crate::syntax::html as highlight;
 
@@ -204,6 +214,16 @@ pub fn command_with<F: Future<Output = Result<(), String>> + 'static>(id: &str, 
     js::command(id, title, &keys, run.into_js_value().unchecked_ref(), &Object::new());
 }
 
+/// One that takes its key from the rest while `when` says so
+pub fn command_when<F: Future<Output = Result<(), String>> + 'static>(id: &str, title: &str, key: &str, when: fn() -> bool, run: impl Fn() -> F + 'static) {
+    let run = Closure::<dyn Fn() -> Promise>::new(move || {
+        let doing = run();
+        future_to_promise(async move { doing.await.map(|()| JsValue::UNDEFINED).map_err(|e| js_sys::Error::new(&e).into()) })
+    });
+    let when = Closure::<dyn Fn() -> bool>::new(when).into_js_value();
+    js::command(id, title, &Array::of1(&key.into()), run.into_js_value().unchecked_ref(), &object(&[("priority", true.into()), ("when", when)]));
+}
+
 pub fn run(id: &str) {
     js::run_command(id, &Array::new());
 }
@@ -258,6 +278,11 @@ pub fn when_fonts_are_ready(f: impl FnOnce() + 'static) {
 
 pub async fn open_file(file: &str) -> Result<(), String> {
     JsFuture::from(js::open_file(file)).await.map(drop).map_err(said)
+}
+
+/// Done when it's open there
+pub async fn go_to_now(file: &str, line: usize) {
+    let _ = JsFuture::from(js::went_to(file, line)).await;
 }
 
 /// At the side, with the cursor after the last `after` in it
@@ -317,6 +342,22 @@ pub fn open_tab(tab: Tab, draw: impl FnOnce(El) + 'static, shown: impl Fn() + 's
     let draw = Closure::once_into_js(move |el: web_sys::HtmlElement| draw(El(el)));
     let shown = Closure::<dyn Fn()>::new(shown).into_js_value();
     js::open_tab(&object(&[("id", tab.id.into()), ("kind", tab.kind.into()), ("title", tab.title.into()), ("session", session), ("render", draw), ("onShow", shown)]));
+}
+
+/// When this tab is closed
+pub fn on_close(tab: &str, f: impl Fn() + 'static) {
+    let _ = Reflect::set(&js::tab(tab), &"onClose".into(), &Closure::<dyn Fn()>::new(f).into_js_value());
+}
+/// Whenever another tab comes to the front, or the last one closes
+pub fn on_tab(mut f: impl FnMut() + 'static) {
+    js::on_tab(&callback(move |_: JsValue| f()));
+}
+
+/// In the sidebar, after what's there already. `command` is for its key.
+pub fn add_side(id: &str, title: &str, short: &str, command: &str, draw: impl Fn(El) + 'static, shown: impl Fn() + 'static) {
+    let draw = Closure::<dyn Fn(web_sys::HtmlElement)>::new(move |el| draw(El(el))).into_js_value();
+    let shown = Closure::<dyn Fn()>::new(shown).into_js_value();
+    js::add_side(&object(&[("id", id.into()), ("title", title.into()), ("short", short.into()), ("cmd", command.into()), ("render", draw), ("onShow", shown)]));
 }
 
 pub fn is_open(tab: &str) -> bool {

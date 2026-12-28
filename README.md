@@ -496,7 +496,7 @@ web/src/             the rest of the inside, still JavaScript, with markdown-it,
   bridge.js          what page/ uses of it
   lang.js            the C / C++ switch
   start.js           the start screen            newstuff.js  New file / New project dialogs
-  outline.js         the Outline sidebar         themes.js    the looks, soft and VGA palettes
+  themes.js          the looks, soft and VGA palettes
 test/                npm test
 ```
 

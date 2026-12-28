@@ -25,7 +25,7 @@ version = "0.3"
 features = [
   "AddEventListenerOptions", "Clipboard", "ClipboardEvent", "CssStyleDeclaration", "CustomEvent", "DataTransfer", "Document", "DocumentFragment", "DomRect", "DomRectList", "FocusOptions", "Range", "HtmlBrElement", "DomTokenList", "Element", "Event", "EventTarget", "HtmlCollection", "HtmlButtonElement", "HtmlElement",
   "HtmlInputElement", "HtmlSelectElement", "HtmlTextAreaElement", "InputEvent", "KeyboardEvent",
-  "MouseEvent", "Navigator", "Node", "ResizeObserver", "ScrollIntoViewOptions",
+  "MouseEvent", "Navigator", "Node", "NodeList", "ResizeObserver", "ScrollIntoViewOptions",
   "ScrollLogicalPosition", "SpeechSynthesis", "SpeechSynthesisUtterance", "SpeechSynthesisVoice", "Text", "WheelEvent", "Window",
 ]
 

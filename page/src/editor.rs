@@ -2668,6 +2668,36 @@ fn fits(name: &str, typed: &str) -> Option<u32> {
 #[wasm_bindgen]
 pub struct CodeView(Rc<Editor>);
 
+/// For the rest of page/
+impl CodeView {
+    pub fn file(&self) -> String {
+        self.0.file.clone()
+    }
+    pub fn is_code(&self) -> bool {
+        is_code(self.0.st.borrow().text.lang)
+    }
+    pub fn items(&self) -> Vec<crate::outline::Item> {
+        crate::outline::of(&self.0.st.borrow().text)
+    }
+}
+/// The files that are open, each in its tab
+pub fn files() -> Vec<CodeView> {
+    ALL.with(|a| a.borrow().iter().filter_map(Weak::upgrade).filter(|e| e.file.contains('/')).map(CodeView).collect())
+}
+pub fn views_of(file: &str) -> Vec<CodeView> {
+    files().into_iter().filter(|v| v.0.file == file).collect()
+}
+/// The one in front, if it's a file
+pub fn active() -> Option<CodeView> {
+    views_of(app::active_tab()?.strip_prefix("file:")?).pop()
+}
+/// Only to look at
+pub fn reader(parent: &El, file: &str) -> CodeView {
+    let e = Editor::new(parent, file, "", true);
+    e.set_wrap(true);
+    CodeView(e)
+}
+
 #[wasm_bindgen]
 impl CodeView {
     /// `more`: { readOnly, wrap, keys, snippets, banned, breakpoints,
@@ -2877,11 +2907,6 @@ impl CodeView {
     pub async fn format_with_server(&self) -> bool {
         let e = self.0.clone();
         lsp::format(e).await
-    }
-    /// What's in it: [{ kind, icon, name, detail, line, end, depth }]
-    pub fn outline(&self) -> JsValue {
-        let s = self.0.st.borrow();
-        app::to_js(&Value::Array(crate::outline::of(&s.text).iter().map(crate::outline::Item::json).collect()))
     }
     /// The function the cursor is in: { name, signature }
     #[wasm_bindgen(js_name = functionHere)]

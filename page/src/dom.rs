@@ -62,7 +62,8 @@ impl El {
         self
     }
     pub fn off(self, disabled: bool) -> El {
-        if disabled { self.attr("disabled", "") } else { self }
+        let _ = self.toggle_attribute_with_force("disabled", disabled);
+        self
     }
     pub fn kid(self, kid: impl Kid) -> El {
         self.add(kid);

@@ -3,7 +3,7 @@
 
 import { call, on } from './rpc.js';
 import { toast, dialog, prompt, pathText, relTime, message, popupMenu } from './ui.js';
-import { tabs, panel, status, command, runCommand, commands, menubar } from './layout.js';
+import { tabs, panel, sidebar, status, command, runCommand, commands, menubar } from './layout.js';
 import { language, fileLanguage } from './lang.js';
 import { activeEditor, openFile } from './editor.js';
 import { sandboxWith, startRun, finishRun, withTarget } from './build.js';
@@ -14,12 +14,14 @@ import { mistakeCards } from './explain.js';
 import { openGuide } from './guides.js';
 
 window.mhde = {
-  call, on, toast, dialog, prompt, tabs, panel, status, command, runCommand, language, sandboxWith, openGuide,
+  call, on, toast, dialog, prompt, tabs, panel, sidebar, status, command, runCommand, language, sandboxWith, openGuide,
   pathText, fileLanguage, openFile, startRun, finishRun, mistakeCards, workspaceRoot, message, withTarget, popupMenu, onThemeChange,
   markdown: (text) => renderMarkdown(text).html,
   markdownLine: renderInline,
   menus: () => menubar.menus,
   commandList: () => [...commands.values()].map((c) => ({ id: c.id, title: c.title, keys: c.keys[0] || '', allKeys: c.keys, needsArgs: !!c.needsArgs, enabled: !c.when || !!c.when() })),
+  sideShows: (id) => sidebar.current === id,
+  onTab(f) { const before = tabs.onChange; tabs.onChange = (t) => { if (before) before(t); f(); }; },
   panelShows: (id) => panel.isOpen() && panel.current === id,
   terminalLook() {
     const t = theme();

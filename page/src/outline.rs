@@ -1,8 +1,6 @@
 //! What's in a file: functions, structs, classes, enums, namespaces, macros...
 //! read from the text itself, so it's there without a language server.
 
-use serde_json::{Value, json};
-
 use crate::syntax::{self, Kind, Lang, State};
 use crate::text::Text;
 
@@ -18,8 +16,8 @@ pub struct Item {
     pub depth: usize,
 }
 impl Item {
-    pub fn json(&self) -> Value {
-        let icon = match self.kind {
+    pub fn icon(&self) -> &'static str {
+        match self.kind {
             "function" => "ƒ",
             "struct" => "S",
             "class" => "C",
@@ -30,8 +28,7 @@ impl Item {
             "trait" => "R",
             "impl" => "I",
             _ => "#",
-        };
-        json!({ "kind": self.kind, "icon": icon, "name": self.name, "detail": self.detail, "line": self.line + 1, "end": self.end + 1, "depth": self.depth })
+        }
     }
 }
 

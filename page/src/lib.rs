@@ -7,6 +7,7 @@ mod banned;
 mod compare;
 mod compare_data;
 mod coverage;
+mod debugger;
 mod desktop;
 mod dom;
 mod drills;
@@ -16,8 +17,10 @@ mod irc;
 mod judge;
 mod libraries;
 mod lsp;
+mod memory;
 mod music;
 mod outline;
+mod outline_side;
 mod ownership;
 mod palette;
 mod profiler;
@@ -46,6 +49,8 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub fn start() {
     std::panic::set_hook(Box::new(|info| js_sys::Reflect::apply(&console_error(), &JsValue::UNDEFINED, &js_sys::Array::of1(&info.to_string().into())).map(drop).unwrap_or(())));
+    memory::init();
+    debugger::init();
     desktop::init();
     music::init();
     progress::init();
@@ -84,6 +89,12 @@ pub fn set_music(url: Option<String>, place: Option<String>, wsl: bool) {
 #[wasm_bindgen(js_name = highlightToHtml)]
 pub fn highlight_to_html(code: &str, lang: Option<String>) -> String {
     syntax::html(code, lang.as_deref().unwrap_or(""))
+}
+
+/// The Outline has its place in the sidebar
+#[wasm_bindgen(js_name = startOutline)]
+pub fn start_outline() {
+    outline_side::init();
 }
 
 /// Before the other panels: the terminal is the first

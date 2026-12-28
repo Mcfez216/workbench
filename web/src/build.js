@@ -544,8 +544,6 @@ async function runSandbox(tool) {
 
 // The Tests sidebar's run / debug buttons
 // The visual debugger's start: the same build and "which program?" question
-export function debugWithTarget(extra) { return withTarget('dbg.start', extra); }
-
 export async function runTarget(target, root, dbg = false) {
   await saveAll();
   startRun(dbg ? `Building ${target} for gdb` : `Building ${target}`);
@@ -584,7 +582,7 @@ export function initBuild() {
     const name = await pickTarget(r.targets.filter((x) => x.type === 'executable'), 'Run which program from now on (for files that aren\'t in one)?');
     if (name) { await call('state.set', { key: `run.target:${r.root}`, value: name }); toast(`Ctrl+F9 runs ${name} for files that aren't part of a program`, 'ok'); }
   });
-  // Ctrl+Shift+D is the visual debugger (debugger.js); this is gdb typed by hand
+  // Ctrl+Shift+D is the visual debugger (page/src/debugger.rs); this is gdb typed by hand
   command('build.debug', 'Debug in a terminal (type gdb commands; stops at this line)', [], debug);
   command('build.nextProblem', 'Next problem', ['Alt+F8'], () => nextProblem(1));
   command('build.prevProblem', 'Previous problem', ['Alt+F7'], () => nextProblem(-1));

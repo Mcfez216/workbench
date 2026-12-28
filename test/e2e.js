@@ -967,6 +967,7 @@ async function main() {
       await page.waitForSelector('.tab-page.active .viz-arrow');
       const n = await page.locator('.tab-page.active .viz-slider').getAttribute('max');
       assert.ok(+n > 3);
+      assert.ok(await page.locator('.tab-page.active .btn', { hasText: 'Run it' }).isEnabled(), 'it can be run again');
       await shot('19-memviz');
       await page.keyboard.press('Control+W');
     });

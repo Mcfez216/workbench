@@ -9,12 +9,9 @@ import { buildShell, menubar, toolbar, sidebar, panel, tabs, status, command, ru
 import { THEMES, PALETTES, applyTheme, themeName, usesPixelFont, setThemeLanguage } from './themes.js';
 import { setLanguageConfig, setLanguage, language, otherLanguage, langInfo, toolchainLabel, onLanguageChange, fileLanguage } from './lang.js';
 import { initNewStuff } from './newstuff.js';
-import { initOutline } from './outline.js';
 import { initStart } from './start.js';
 import { initExercises } from './exercises.js';
 import { initComfort, applyComfort } from './comfort.js';
-import { initMemviz } from './memviz.js';
-import { initDebugger } from './debugger.js';
 import { initTracks } from './tracks.js';
 import { setConfig, setKeymap, initEditorCommands, openFile } from './editor.js';
 import { initFiles, setRoot, setFolders } from './files.js';
@@ -315,9 +312,9 @@ async function boot() {
   const root = document.getElementById('app');
   root.textContent = '';
   buildShell(root, FKEYS);
-  initEditorCommands(); initFiles(); initExercises(); initOutline(); page.startTerminal(); initBuild(); initTests(); initGit(); initGuides(); initNotes();
+  initEditorCommands(); initFiles(); initExercises(); page.startOutline(); page.startTerminal(); initBuild(); initTests(); initGit(); initGuides(); initNotes();
   initMail(); initSettings(); initNewStuff(); initStart();
-  initComfort(); initMemviz(); initDebugger(); initTracks(); appCommands();
+  initComfort(); initTracks(); appCommands();
   page.start();
   applyComfort(cfg);
   menubar.build(MENUS);
