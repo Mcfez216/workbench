@@ -3,7 +3,7 @@
 // Raw HTML in notes is shown as text, not run.
 
 import MarkdownIt from 'markdown-it';
-import { highlightToHtml } from './highlight.js';
+import { highlightToHtml } from './page/page.js';
 import { esc } from './ui.js';
 
 export function slug(s) {

@@ -5,6 +5,7 @@
 // run the way a person would, with what it printed against what it should.
 // When every milestone passes, "Install it" puts it on your PATH.
 
+import { highlightToHtml } from './page/page.js';
 import { call } from './rpc.js';
 import { h, clear, toast, confirm } from './ui.js';
 import { tabs, command, runCommand } from './layout.js';
@@ -163,7 +164,7 @@ function draw(t) {
     h('h1', {}, d.title), md(d.blurb), choice));
   if (d.original) {
     const pre = h('pre', { class: 'cmp-code' });
-    import('./highlight.js').then(({ highlightToHtml }) => { pre.innerHTML = highlightToHtml(d.original, d.port); });
+    pre.innerHTML = highlightToHtml(d.original, d.port);
     pre.textContent = d.original;
     page.append(h('details', { class: 'port-original', open: !d.started || d.reached === 0 },
       h('summary', {}, 'The C program to port'),

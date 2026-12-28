@@ -4,7 +4,6 @@
 import { call, on } from './rpc.js';
 import { toast, dialog, prompt, pathText, relTime, message, popupMenu } from './ui.js';
 import { tabs, panel, status, command, runCommand, commands, menubar } from './layout.js';
-import { highlightToHtml } from './highlight.js';
 import { language, fileLanguage } from './lang.js';
 import { activeEditor, openFile, goTo } from './editor.js';
 import { sandboxWith, startRun, finishRun, withTarget } from './build.js';
@@ -70,7 +69,6 @@ window.mhde = {
     const t = tabs.get(`file:${file}`);
     if (t && t.dirty) await t.save();
   },
-  highlight: highlightToHtml,
   unsaved: () => tabs.list.filter((t) => t.dirty).map((t) => t.title),
   sandbox() {
     const t = tabs.get('sandbox');

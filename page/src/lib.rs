@@ -26,7 +26,10 @@ mod russian_data;
 mod screen;
 mod security;
 mod stop;
+mod syntax;
 mod terminal;
+#[allow(dead_code)] // the editor that uses it is on its way
+mod text;
 mod update;
 mod welcome;
 mod welcome_data;
@@ -69,6 +72,12 @@ pub fn start_stop() {
 #[wasm_bindgen(js_name = setMusic)]
 pub fn set_music(url: Option<String>, place: Option<String>, wsl: bool) {
     music::set(url, place, wsl);
+}
+
+/// Code as HTML, coloured
+#[wasm_bindgen(js_name = highlightToHtml)]
+pub fn highlight_to_html(code: &str, lang: Option<String>) -> String {
+    syntax::html(code, lang.as_deref().unwrap_or(""))
 }
 
 /// Before the other panels: the terminal is the first

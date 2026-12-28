@@ -1,14 +1,9 @@
 // Syntax colours: one HighlightStyle for the editor (theme variables, so a
-// theme switch recolours it without rebuilding anything), and the same
-// mapping as CSS classes for code shown outside the editor (guides, mail).
+// theme switch recolours it without rebuilding anything). Code outside the
+// editor (guides, mail) is coloured by page/src/syntax.rs.
 
-import { HighlightStyle, StreamLanguage } from '@codemirror/language';
-import { tags as t, tagHighlighter, highlightCode } from '@lezer/highlight';
-import { parser as cppParser } from '@lezer/cpp';
-import { rustLanguage } from '@codemirror/lang-rust';
-const rustParser = rustLanguage.parser;
-import { shell } from '@codemirror/legacy-modes/mode/shell';
-import { diff } from '@codemirror/legacy-modes/mode/diff';
+import { HighlightStyle } from '@codemirror/language';
+import { tags as t } from '@lezer/highlight';
 
 const groups = [
   ['keyword', [t.keyword, t.controlKeyword, t.operatorKeyword, t.definitionKeyword, t.moduleKeyword, t.modifier, t.self]],
@@ -38,23 +33,3 @@ export const editorHighlight = HighlightStyle.define([
   { tag: [t.changed, t.heading], color: 'var(--diff-meta)' },
   { tag: t.invalid, color: 'var(--error)' },
 ]);
-
-const classHL = tagHighlighter(groups.map(([name, tags]) => ({ tag: tags, class: `tok-${name}` })));
-
-const shellParser = StreamLanguage.define(shell).parser;
-const diffParser = StreamLanguage.define(diff).parser;
-const PARSERS = { rust: rustParser, rs: rustParser, c: cppParser, h: cppParser, cpp: cppParser, 'c++': cppParser, bash: shellParser, sh: shellParser, shell: shellParser, console: shellParser, diff: diffParser, patch: diffParser };
-
-// Code -> HTML string with tok-* spans. Unknown languages come back escaped.
-export function highlightToHtml(code, lang) {
-  const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const parser = PARSERS[(lang || '').toLowerCase()];
-  if (!parser) return escape(code);
-  let html = '';
-  try {
-    highlightCode(code, parser.parse(code), classHL,
-      (text, classes) => { html += classes ? `<span class="${classes}">${escape(text)}</span>` : escape(text); },
-      () => { html += '\n'; });
-  } catch (e) { return escape(code); }
-  return html;
-}

@@ -477,6 +477,14 @@ html[data-retro="no"] .md .callout-title { font-weight: 600; margin-bottom: 0.3e
 .tok-operator { color: var(--syn-operator); }
 .tok-punct { color: var(--syn-punct); }
 .tok-constant { color: var(--syn-constant); }
+.tok-heading { color: var(--syn-heading); }
+.tok-link { color: var(--syn-link); text-decoration: underline; }
+.tok-strong { color: var(--accent); font-weight: bold; }
+.tok-emphasis { font-style: italic; }
+.tok-mono { color: var(--inline-code); }
+.tok-inserted { color: var(--diff-add-fg); }
+.tok-deleted { color: var(--diff-del-fg); }
+.tok-changed { color: var(--diff-meta); }
 
 /* ------------------------------------------------------------------ git */
 .git-view { padding-bottom: 1em; }

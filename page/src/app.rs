@@ -43,8 +43,6 @@ mod js {
         #[wasm_bindgen(js_namespace = ["mhde", "panel"], js_name = show)]
         pub fn show_panel(id: &str);
         #[wasm_bindgen(js_namespace = mhde)]
-        pub fn highlight(code: &str, lang: &str) -> String;
-        #[wasm_bindgen(js_namespace = mhde)]
         pub fn language() -> String;
         #[wasm_bindgen(js_namespace = mhde, js_name = sandboxWith)]
         pub fn sandbox_with(code: &str, lang: &str);
@@ -120,7 +118,9 @@ mod js {
         pub fn finish_run(result: &JsValue, ok: &str, failed: &JsValue);
     }
 }
-pub use js::{active_tab, ago, file_language, go_to, go_to_sandbox, highlight, language, markdown, markdown_line, message, panel_shows, path_text, sandbox_with, show_panel, start_run, toggle_panel, workspace};
+pub use js::{active_tab, ago, file_language, go_to, go_to_sandbox, language, markdown, markdown_line, message, panel_shows, path_text, sandbox_with, show_panel, start_run, toggle_panel, workspace};
+
+pub use crate::syntax::html as highlight;
 
 fn object(fields: &[(&str, JsValue)]) -> Object {
     let o = Object::new();

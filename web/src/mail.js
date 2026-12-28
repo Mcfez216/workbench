@@ -5,7 +5,7 @@
 import { call, on } from './rpc.js';
 import { h, clear, toast, prompt, dialog, relTime } from './ui.js';
 import { tabs, command, status, runCommand } from './layout.js';
-import { highlightToHtml } from './highlight.js';
+import { highlightToHtml } from './page/page.js';
 import { workspaceRoot } from './files.js';
 
 let folder = 'INBOX';
