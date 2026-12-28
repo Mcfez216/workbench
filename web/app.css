@@ -539,7 +539,7 @@ html[data-retro="no"] .md .callout-title { font-weight: 600; margin-bottom: 0.3e
 .g-A, .g-u { color: var(--ok); }
 html[data-retro="yes"] .g-A, html[data-retro="yes"] .g-u { color: inherit; font-weight: bold; }
 .g-D { color: var(--error); }
-.git-commit { display: flex; flex-direction: column; gap: 4px; margin-top: 0.8em; border-top: 1px solid var(--side-border); padding-top: 6px; }
+.git-commit:not([hidden]) { display: flex; flex-direction: column; gap: 4px; margin-top: 0.8em; border-top: 1px solid var(--side-border); padding-top: 6px; }
 .commit-msg { width: 100%; resize: vertical; min-height: 7em; }
 .diffview { flex: 1; overflow: auto; background: var(--editor-bg); color: var(--diff-ctx); white-space: pre; padding-bottom: 2em; }
 .dl { padding: 0 1ch; min-height: 1.25em; }

@@ -17,7 +17,6 @@ import { setConfig, setKeymap, initEditorCommands, openFile } from './editor.js'
 import { initFiles, setRoot, setFolders } from './files.js';
 import { initBuild, openSandbox, langSwitch } from './build.js';
 import { initTests } from './tests.js';
-import { initGit, refreshGit } from './git.js';
 import { initGuides, openGuide, loadNotes } from './guides.js';
 import { initNotes } from './notes.js';
 import { initMail } from './mail.js';
@@ -312,7 +311,7 @@ async function boot() {
   const root = document.getElementById('app');
   root.textContent = '';
   buildShell(root, FKEYS);
-  initEditorCommands(); initFiles(); initExercises(); page.startOutline(); page.startTerminal(); initBuild(); initTests(); initGit(); initGuides(); initNotes();
+  initEditorCommands(); initFiles(); initExercises(); page.startOutline(); page.startTerminal(); initBuild(); initTests(); page.startGit(); initGuides(); initNotes();
   initMail(); initSettings(); initNewStuff(); initStart();
   initComfort(); initTracks(); appCommands();
   page.start();
@@ -337,7 +336,7 @@ async function boot() {
   if (panelId && panel.views.has(panelId)) panel.show(panelId); else panel.hide();
 
   const prevChange = tabs.onChange;
-  tabs.onChange = (t) => { prevChange(t); call('state.set', { key: 'session.active', value: t ? t.id : null }); if (t && t.file) refreshGit(); followFile(t); };
+  tabs.onChange = (t) => { prevChange(t); call('state.set', { key: 'session.active', value: t ? t.id : null }); followFile(t); };
 
   const vaultKey = (c) => JSON.stringify(c.vaults || []);
   onSettingsSaved((saved) => {

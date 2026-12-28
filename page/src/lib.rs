@@ -12,6 +12,7 @@ mod desktop;
 mod dom;
 mod drills;
 mod editor;
+mod git;
 mod habits;
 mod irc;
 mod judge;
@@ -95,6 +96,11 @@ pub fn highlight_to_html(code: &str, lang: Option<String>) -> String {
 #[wasm_bindgen(js_name = startOutline)]
 pub fn start_outline() {
     outline_side::init();
+}
+
+#[wasm_bindgen(js_name = startGit)]
+pub fn start_git() {
+    git::init();
 }
 
 /// Before the other panels: the terminal is the first
