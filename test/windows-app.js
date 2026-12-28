@@ -125,7 +125,7 @@ function crashTrace(app) {
     await wait(1000);
     await page.keyboard.press('Enter');
     await page.waitForFunction((f) => document.querySelector('.tab.active')?.innerText.includes(f), file, { timeout: 15000 });
-    await page.locator('.tab-page.active .cm-content').click();
+    await page.locator('.tab-page.active .ed-content').click();
   };
 
   await step('the window opens with the app in it', async () => {
@@ -192,10 +192,10 @@ function crashTrace(app) {
   });
   await step('the sandbox: AddressSanitizer\'s report turns the line red', async () => {
     await page.keyboard.press('F4');
-    await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .cm-editor');
+    await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .ed-editor');
     await page.selectOption('.tab-page.active select', { label: 'Break it: use after free (ASan)' });
     await page.keyboard.press('Control+F9');
-    await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .cm-runtimeLine', { timeout: 90000 });
+    await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .ed-runtimeLine', { timeout: 90000 });
     await shot('4-sandbox');
   });
   await step('the debugger stops at a breakpoint, shows the variables, and goes on', async () => {
@@ -203,7 +203,7 @@ function crashTrace(app) {
     await page.keyboard.press('Control+Home');
     for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Control+F8');
-    await page.waitForSelector('.tab-page.active .cm-bp-dot', { timeout: 5000 });
+    await page.waitForSelector('.tab-page.active .ed-bp-dot', { timeout: 5000 });
     await page.keyboard.press('Control+Shift+D');
     await page.waitForFunction(() => /Stopped at a breakpoint/.test(document.querySelector('.dbg-state')?.innerText || ''), null, { timeout: 120000 });
     await page.waitForFunction(() => /total\s+0/.test(document.querySelector('.dbg-vars')?.innerText || ''), null, { timeout: 15000 });

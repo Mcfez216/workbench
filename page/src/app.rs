@@ -59,8 +59,6 @@ mod js {
         #[wasm_bindgen(js_namespace = mhde)]
         pub fn looks() -> JsValue;
         #[wasm_bindgen(js_namespace = mhde)]
-        pub fn banned() -> JsValue;
-        #[wasm_bindgen(js_namespace = mhde)]
         pub fn message(title: &str, text: &str);
         #[wasm_bindgen(js_namespace = ["mhde", "panel"], js_name = add)]
         pub fn add_panel(panel: &Object);
@@ -291,11 +289,6 @@ pub fn finish_run(result: &Value, ok: &str, failed: Option<&str>) {
 /// the Build panel. Null if you didn't choose one.
 pub async fn with_target(method: &str, more: Value) -> Result<Value, String> {
     JsFuture::from(js::with_target(method, &to_js(&more))).await.map(|v| from_js(&v)).map_err(said)
-}
-
-/// The functions that can't be used safely, and why
-pub fn banned() -> Value {
-    from_js(&js::banned())
 }
 
 /// `vault`: its folder, if you know which

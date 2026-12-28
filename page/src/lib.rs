@@ -3,17 +3,21 @@
 
 mod app;
 mod asm_compare;
+mod banned;
 mod compare;
 mod compare_data;
 mod coverage;
 mod desktop;
 mod dom;
 mod drills;
+mod editor;
 mod habits;
 mod irc;
 mod judge;
 mod libraries;
+mod lsp;
 mod music;
+mod outline;
 mod ownership;
 mod palette;
 mod profiler;
@@ -28,10 +32,10 @@ mod security;
 mod stop;
 mod syntax;
 mod terminal;
-#[allow(dead_code)] // the editor that uses it is on its way
+mod emacs;
+mod snippets;
 mod text;
 mod update;
-#[allow(dead_code)]
 mod vim;
 mod welcome;
 mod welcome_data;
@@ -85,6 +89,8 @@ pub fn highlight_to_html(code: &str, lang: Option<String>) -> String {
 /// Before the other panels: the terminal is the first
 #[wasm_bindgen(js_name = startTerminal)]
 pub fn start_terminal() {
+    editor::init();
+    lsp::init();
     terminal::init();
 }
 

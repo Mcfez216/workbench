@@ -241,6 +241,9 @@ impl Text {
     pub fn save(&mut self) {
         self.saved = self.name;
     }
+    pub fn unsave(&mut self) {
+        self.saved = u64::MAX;
+    }
     pub fn take_changes(&mut self) -> Vec<Edit> {
         std::mem::take(&mut self.changes)
     }
@@ -413,7 +416,7 @@ impl Text {
 
     /// Where up or down gets you: in the column you started from
     pub fn goal_in(&self, line: usize) -> Pos {
-        self.from_column(line, self.goal.as_ref().and_then(|g| g.first().copied()).unwrap_or_else(|| self.column(self.head())))
+        self.at_column(line, self.goal.as_ref().and_then(|g| g.first().copied()).unwrap_or_else(|| self.column(self.head())))
     }
     /// Moves the cursors, and remembers which column they'd like
     pub fn keep_goal(&mut self, sels: Vec<Sel>) {
@@ -502,7 +505,7 @@ impl Text {
     pub fn column(&self, p: Pos) -> usize {
         column(&self.line(p.line)[..p.col], self.indent.tab_size)
     }
-    pub fn from_column(&self, line: usize, col: usize) -> Pos {
+    pub fn at_column(&self, line: usize, col: usize) -> Pos {
         at(line, from_column(self.line(line), col, self.indent.tab_size))
     }
 
@@ -514,7 +517,7 @@ impl Text {
             } else if line >= self.lines.len() as isize {
                 self.end()
             } else {
-                self.from_column(line as usize, goal)
+                self.at_column(line as usize, goal)
             }
         };
         match to {
@@ -526,7 +529,7 @@ impl Text {
             To::Down => lines(1),
             To::Lines(n) => {
                 let to = lines(n);
-                if to == at(0, 0) { self.from_column(0, goal) } else { to }
+                if to == at(0, 0) { self.at_column(0, goal) } else { to }
             }
             To::LineStart => {
                 let l = self.line(p.line);

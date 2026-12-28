@@ -9,21 +9,7 @@ import { h, clear, toast } from './ui.js';
 import { tabs, command } from './layout.js';
 import { activeEditor } from './editor.js';
 import { language } from './lang.js';
-import { EditorView, Decoration } from '@codemirror/view';
-import { EditorState, StateField, StateEffect } from '@codemirror/state';
-import { syntaxHighlighting } from '@codemirror/language';
-import { cpp } from '@codemirror/lang-cpp';
-import { editorHighlight } from './highlight.js';
-
-const setLine = StateEffect.define();
-const lineField = StateField.define({
-  create: () => Decoration.none,
-  update(d, tr) {
-    for (const e of tr.effects) if (e.is(setLine)) d = e.value ? Decoration.set([Decoration.line({ class: 'cm-vizLine' }).range(tr.state.doc.line(e.value).from)]) : Decoration.none;
-    return d;
-  },
-  provide: (f) => EditorView.decorations.from(f),
-});
+import { CodeView } from './page/page.js';
 
 function short(v) {
   const s = String(v === null || v === undefined ? '?' : v);
@@ -51,7 +37,7 @@ async function open(source, lang, title) {
       el.append(h('div', { class: 'toolbar' }, this.runBtn, this.prev, this.slider, this.next, this.count, h('span', { class: 'grow' }), h('span', { class: 'muted small' }, '← → step · Home / End')),
         h('div', { class: 'viz-body' }, h('div', { class: 'viz-left' }, this.codeHost, h('div', { class: 'viz-io' }, h('div', { class: 'muted small' }, 'Input'), this.inputBox, h('div', { class: 'muted small' }, 'Output'), this.out)),
           h('div', { class: 'viz-right' }, this.status, this.mem)));
-      this.view = new EditorView({ parent: this.codeHost, state: EditorState.create({ doc: '', extensions: [EditorState.readOnly.of(true), EditorView.editable.of(false), cpp(), syntaxHighlighting(editorHighlight), lineField, EditorView.lineWrapping] }) });
+      this.view = new CodeView(this.codeHost, 'memory.cpp', '', { readOnly: true, wrap: true });
       this.go = (i) => { if (!this.steps || !this.steps.length) return; this.i = Math.max(0, Math.min(i, this.steps.length - 1)); show(this); };
       this.prev.addEventListener('click', () => this.go(this.i - 1));
       this.next.addEventListener('click', () => this.go(this.i + 1));
@@ -68,10 +54,10 @@ async function open(source, lang, title) {
       this.ro = new ResizeObserver(() => arrows(this));
       this.ro.observe(this.mem);
     },
-    onClose() { if (this.ro) this.ro.disconnect(); },
+    onClose() { this.view.close(); if (this.ro) this.ro.disconnect(); },
   });
   t.source = source; t.lang = lang;
-  t.view.dispatch({ changes: { from: 0, to: t.view.state.doc.length, insert: source } });
+  t.view.setText(source);
   t.status.textContent = `${title}: press Run it.`;
   record(t);
   return t;
@@ -103,7 +89,7 @@ function show(t) {
   const prev = t.steps[t.i - 1];
   t.slider.value = String(t.i);
   t.count.textContent = `step ${t.i + 1} of ${t.steps.length}`;
-  if (s.line) t.view.dispatch({ effects: [setLine.of(s.line), EditorView.scrollIntoView(t.view.state.doc.line(s.line).from, { y: 'center' })] });
+  if (s.line) { t.view.scrollTo(s.line); t.view.mark([s.line]); }
   t.status.textContent = s.note ? s.note : t.i === t.steps.length - 1 ? `Last step: the program ${t.end}.` : `About to run line ${s.line}.`;
   t.out.textContent = s.stdout || '';
   clear(t.stack);
@@ -169,11 +155,11 @@ async function openFor(file) {
   }
   const t = tabs.active();
   if (t && t.id === 'sandbox' && t.view && t.langId === 'rust') return toast('The memory view is for C and C++. In Rust, the borrow checker does this job while compiling: the vault\'s ownership notes draw the same boxes and arrows.', 'info', 9000);
-  if (t && t.id === 'sandbox' && t.view) return open(t.view.state.doc.toString(), t.langId, `the ${t.langId === 'c' ? 'C' : 'C++'} sandbox`);
+  if (t && t.id === 'sandbox' && t.view) return open(t.view.text(), t.langId, `the ${t.langId === 'c' ? 'C' : 'C++'} sandbox`);
   const e = activeEditor();
-  if (e && /\.(c|cpp|cc|cxx)$/.test(e.file) && /\bmain\s*\(/.test(e.view.state.doc.toString())) return open(e.view.state.doc.toString(), /\.c$/.test(e.file) ? 'c' : 'cpp', e.title);
+  if (e && /\.(c|cpp|cc|cxx)$/.test(e.file) && /\bmain\s*\(/.test(e.view.text())) return open(e.view.text(), /\.c$/.test(e.file) ? 'c' : 'cpp', e.title);
   const sb = tabs.get('sandbox');
-  if (sb && sb.view && sb.langId !== 'rust') return open(sb.view.state.doc.toString(), sb.langId, 'the sandbox');
+  if (sb && sb.view && sb.langId !== 'rust') return open(sb.view.text(), sb.langId, 'the sandbox');
   const src = language() === 'c'
     ? '#include <stdio.h>\n#include <stdlib.h>\n\nstatic void bump(int *x) {\n    *x += 1;\n}\n\nint main(void) {\n    int a[3] = {1, 2, 3};\n    int *p = &a[1];\n    int *h = malloc(sizeof *h);\n    *h = 42;\n    bump(p);\n    printf("%d %d\\n", a[1], *h);\n    free(h);\n    return 0;\n}\n'
     : '#include <iostream>\n#include <memory>\n#include <vector>\n\nint main() {\n    std::vector<int> v{1, 2};\n    v.push_back(3);\n    auto p = std::make_unique<int>(7);\n    int* raw = p.get();\n    std::cout << *raw << \'\\n\';\n    return 0;\n}\n';

@@ -18,7 +18,6 @@ import { call, on } from './rpc.js';
 import { h, toast, clear } from './ui.js';
 import { tabs, panel, command, runCommand, status } from './layout.js';
 import { activeEditor, openFile } from './editor.js';
-import { setBreakpointLines, setExecLine, toggleBreakpoint } from './bpgutter.js';
 
 const bps = new Map();              // file -> [lines]
 let watches = [];
@@ -40,7 +39,7 @@ function onEditorBreakpoints(file, lines) {
   render();
 }
 function viewsFor(file) { return tabs.list.filter((t) => t.file === file && t.view).map((t) => t.view); }
-function clearExec() { for (const t of tabs.list) if (t.view && t.file) setExecLine(t.view, null); }
+function clearExec() { for (const t of tabs.list) if (t.view && t.file) t.view.setExec(); }
 
 // ------------------------------------------------------------------ actions
 async function start() {
@@ -50,7 +49,7 @@ async function start() {
   busy = true;
   try {
     const { debugWithTarget } = await import('./build.js');
-    const line = t.view.state.doc.lineAt(t.view.state.selection.main.head).number;
+    const line = t.view.line;
     const r = await debugWithTarget({ line, breakpoints: Object.fromEntries(bps) });
     if (r && r.ok) { panel.show('debug'); render(); }
   } finally { busy = false; }
@@ -62,7 +61,7 @@ async function step(how) {
 async function runToCursor() {
   const t = activeEditor();
   if (!t || !paused()) return;
-  const line = t.view.state.doc.lineAt(t.view.state.selection.main.head).number;
+  const line = t.view.line;
   try { await call('dbg.runTo', { file: t.file, line }); } catch (e) { toast(e.message, 'error', 6000); }
 }
 async function addWatch(expr) {
@@ -151,7 +150,7 @@ function render() {
       bl.append(h('li', {}, h('button', { type: 'button', class: 'tree-row', title: file, onclick: () => openFile(file, { line: n }) }, `● ${base(file)}:${n}`),
         h('button', { type: 'button', class: 'link small', title: 'Remove', onclick: () => {
           const left = (bps.get(file) || []).filter((x) => x !== n);
-          for (const v of viewsFor(file)) setBreakpointLines(v, left);
+          for (const v of viewsFor(file)) v.setBreakpoints(left);
           onEditorBreakpoints(file, left);
         } }, ' ×')));
     }
@@ -170,7 +169,7 @@ function showPaused(d) {
   clearExec();
   status.set('debug', `Debugging: paused${d.func ? ` in ${d.func}` : ''}`, { order: 20, side: 'left', title: 'F5 continue · F10 step over · F11 step into · Shift+F11 step out · Shift+F5 stop', onclick: () => panel.show('debug') });
   if (d.file && d.line) {
-    openFile(d.file, { line: d.line }).then((t) => { if (t && t.view) setExecLine(t.view, d.line); });
+    openFile(d.file, { line: d.line }).then((t) => { if (t && t.view) t.view.setExec(d.line); });
   }
   if (!panel.isOpen() || panel.current !== 'debug') panel.show('debug');
   render();
@@ -182,7 +181,7 @@ export function initDebugger() {
   panel.add({ id: 'debug', title: 'Debug', render(e) { el = h('div', { class: 'dbg' }); e.append(el); render(); } });
   call('state.get', { key: 'debug.breakpoints', fallback: {} }).then((saved) => {
     for (const [f, lines] of Object.entries(saved || {})) if (Array.isArray(lines) && lines.length) bps.set(f, lines);
-    for (const t of tabs.list) if (t.view && t.file && bps.has(t.file)) setBreakpointLines(t.view, bps.get(t.file));
+    for (const t of tabs.list) if (t.view && t.file && bps.has(t.file)) t.view.setBreakpoints(bps.get(t.file));
     for (const [f, lines] of bps) call('dbg.setBreakpoints', { file: f, lines }).catch(() => {});
     render();
   });
@@ -193,8 +192,8 @@ export function initDebugger() {
   window.addEventListener('cpw-breakpoints', (e) => onEditorBreakpoints(e.detail.file, e.detail.lines));
   window.addEventListener('cpw-editor-opened', (e) => {
     const { file, view } = e.detail;
-    if (bps.has(file)) setBreakpointLines(view, bps.get(file));
-    if (session && session.paused && session.paused.file === file) setExecLine(view, session.paused.line);
+    if (bps.has(file)) view.setBreakpoints(bps.get(file));
+    if (session && session.paused && session.paused.file === file) view.setExec(session.paused.line);
   });
 
   on('dbg.started', (d) => { session = { running: true, paused: null, target: d.target }; prevValues = new Map(); status.set('debug', `Debugging ${d.target}`, { order: 20, side: 'left', onclick: () => panel.show('debug') }); render(); });
@@ -216,9 +215,9 @@ export function initDebugger() {
   command('debug.finish', 'Debug: step out', ['Shift+F11'], () => step('finish'), { priority: true, when: active });
   command('debug.toCursor', 'Debug: run to the cursor', ['Ctrl+F10'], runToCursor, { priority: true, when: paused });
   command('debug.stop', 'Debug: stop', ['Shift+F5'], () => call('dbg.stop'), { priority: true, when: active });
-  command('debug.toggle', 'Add or remove a breakpoint on this line', ['Ctrl+F8'], () => { const t = activeEditor(); if (t) toggleBreakpoint(t.view); });
+  command('debug.toggle', 'Add or remove a breakpoint on this line', ['Ctrl+F8'], () => { const t = activeEditor(); if (t) t.view.toggleBreakpoint(); });
   command('debug.clearAll', 'Remove every breakpoint', [], () => {
-    for (const f of [...bps.keys()]) { for (const v of viewsFor(f)) setBreakpointLines(v, []); onEditorBreakpoints(f, []); }
+    for (const f of [...bps.keys()]) { for (const v of viewsFor(f)) v.setBreakpoints([]); onEditorBreakpoints(f, []); }
   });
   command('debug.panel', 'Debug panel', [], () => panel.show('debug'));
 }

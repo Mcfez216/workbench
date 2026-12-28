@@ -37,7 +37,7 @@ export function setEditorKeymap(k) { editorKeymap = k; }
 function ownedByFocus(e, name) {
   const t = e.target;
   const inTerm = t.closest && t.closest('.vt');
-  const inEditor = t.closest && t.closest('.cm-editor');
+  const inEditor = t.closest && t.closest('.ed-editor');
   const greedy = inTerm || (inEditor && editorKeymap !== 'standard');
   if (!greedy) return false;
   if (/^(Ctrl\+)?(Alt\+)?(Shift\+)?F\d+$/.test(name)) return false;

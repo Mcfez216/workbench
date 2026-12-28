@@ -26,6 +26,12 @@ async function main() {
 
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // The editor draws what you did with the next frame, so look after that
+  const drawn = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => {});
+  for (const how of ['press', 'type']) {
+    const plain = page.keyboard[how].bind(page.keyboard);
+    page.keyboard[how] = async (...a) => { await plain(...a); await drawn(); };
+  }
   const errors = [];
   let current = 'start';
   page.on('pageerror', (e) => errors.push(`[${current}] pageerror: ${e.message} ${(e.stack || '').split('\n').slice(0, 4).join(' | ')}`));
@@ -54,7 +60,7 @@ async function main() {
       else await row.click();
     }
     await page.waitForSelector(`.tab.active[title="${p}"]`);
-    await page.waitForSelector('.tab-page.active .cm-editor');
+    await page.waitForSelector('.tab-page.active .ed-editor');
   };
   // a file that belongs to no project, in a folder of its own
   const SPARE = path.join(process.env.HOME, 'spare');
@@ -76,7 +82,7 @@ async function main() {
     if (!(await row.count())) await page.locator('.side-view:not([hidden]) button[title="Refresh"]').click();
     await row.click();
     await page.waitForSelector(`.tab.active[title="${SPARE}/${name}"]`);
-    await page.waitForSelector('.tab-page.active .cm-editor');
+    await page.waitForSelector('.tab-page.active .ed-editor');
   };
   const status = () => page.locator('.statusline').innerText();
 
@@ -118,34 +124,36 @@ async function main() {
 
     await step('a C++ file opens with the vault\'s style: C++, 4 spaces, no line at column 100 unless you turn it on', async () => {
       await openTree('examples', '03_square.cpp');
-      const txt = await page.locator('.tab-page.active .cm-content').innerText();
+      const txt = await page.locator('.tab-page.active .ed-content').innerText();
       assert.match(txt, /square\(i\)/);
       // the line at column 100 is only there if you ask for it
-      const mark = () => page.locator('.tab-page.active .cm-line').first().evaluate((el) => getComputedStyle(el).backgroundImage);
+      const mark = () => page.locator('.tab-page.active .ed-line').first().evaluate((el) => getComputedStyle(el).backgroundImage);
       assert.strictEqual(await mark(), 'none');
       await page.evaluate(() => document.documentElement.classList.add('column-mark'));
       assert.match(await mark(), /gradient/);
       await page.evaluate(() => document.documentElement.classList.remove('column-mark'));
       assert.match(await status(), /C\+\+/);
-      const ed = page.locator('.tab-page.active .cm-content');
+      const ed = page.locator('.tab-page.active .ed-content');
       await ed.click();
+      const before = await ed.innerText();
       await page.keyboard.press('Control+End');
       await page.keyboard.type('int f() {\n');
-      const lines = await page.locator('.tab-page.active .cm-line').allInnerTexts();
+      const lines = await page.locator('.tab-page.active .ed-line').allInnerTexts();
       assert.ok(lines.includes('    '), `indents with 4 spaces: ${JSON.stringify(lines.slice(-3))}`);
-      for (let i = 0; i < 6 && /int f\(\)/.test(await ed.innerText()); i++) await page.keyboard.press('Control+z');
-      assert.doesNotMatch(await ed.innerText(), /int f\(\)/);
+      for (let i = 0; i < 12 && await ed.innerText() !== before; i++) await page.keyboard.press('Control+z');
+      assert.strictEqual(await ed.innerText(), before, 'undone');
       await page.keyboard.press('F2');
     });
 
     await step('F9 configures and builds; a broken line lands in Problems and jumps there', async () => {
       await page.keyboard.press('F9');
       await page.waitForFunction(() => /Build OK/.test(document.querySelector('.statusline').innerText), null, { timeout: 180000 });
-      const ed = page.locator('.tab-page.active .cm-content');
+      const ed = page.locator('.tab-page.active .ed-content');
       await ed.click();
       await page.keyboard.press('Control+Home');
       for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
       await page.keyboard.press('End');
+      const before = await ed.innerText();
       await page.keyboard.type(' nope;');
       await page.keyboard.press('F9');
       await page.waitForSelector('.st-item.bad', { timeout: 60000 });
@@ -155,8 +163,8 @@ async function main() {
       await shot('03-build-error');
       await page.locator('.problems button').first().click();
       assert.match(await page.locator('.st-left').innerText(), /\b7:\d+/);
-      for (let i = 0; i < 8 && /nope/.test(await ed.innerText()); i++) await page.keyboard.press('Control+z');
-      assert.doesNotMatch(await ed.innerText(), /nope/);
+      for (let i = 0; i < 12 && await ed.innerText() !== before; i++) await page.keyboard.press('Control+z');
+      assert.strictEqual(await ed.innerText(), before, 'undone');
       await page.keyboard.press('F2');
       await page.keyboard.press('F9');
       await page.waitForFunction(() => /Build OK/.test(document.querySelector('.statusline').innerText), null, { timeout: 60000 });
@@ -183,23 +191,23 @@ async function main() {
     await step('Ctrl+F9 runs a program; AddressSanitizer\'s report turns its line red', async () => {
       await openTree('examples', '02_dangling.cpp');
       await page.keyboard.press('Control+F9');
-      await page.waitForSelector('.tab-page.active .cm-runtimeLine', { timeout: 60000 });
-      assert.match(await page.locator('.tab-page.active .cm-runtimeMsg').innerText(), /heap-use-after-free/);
+      await page.waitForSelector('.tab-page.active .ed-runtimeLine', { timeout: 60000 });
+      assert.match(await page.locator('.tab-page.active .ed-runtimeMsg').innerText(), /heap-use-after-free/);
       assert.ok(await page.locator('.problems .sev-error', { hasText: 'runtime' }).count());
       await shot('06-runtime-asan');
     });
 
     await step('the sandbox: break it, see the red line, then the assembly', async () => {
       await page.keyboard.press('F4');
-      await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .cm-editor');
+      await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .ed-editor');
       await page.selectOption('.tab-page.active select', { label: 'Break it: use after free (ASan)' });
       await page.keyboard.press('Control+F9');
-      await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .cm-runtimeLine', { timeout: 30000 });
-      assert.match(await page.locator('.tab-page.active .cm-runtimeMsg').innerText(), /use-after-free/);
+      await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .ed-runtimeLine', { timeout: 30000 });
+      assert.match(await page.locator('.tab-page.active .ed-runtimeMsg').innerText(), /use-after-free/);
       await page.locator('.tab-page.active .btn', { hasText: 'Assembly' }).click();
       await page.waitForFunction(() => /main:/.test(document.querySelector('.tab-page.active .asm-host')?.innerText || ''), null, { timeout: 20000 });
-      await page.locator('.tab-page.active .editor-host').first().locator('.cm-line', { hasText: 'delete p' }).click();
-      await page.waitForSelector('.tab-page.active .asm-host .cm-asmHot');
+      await page.locator('.tab-page.active .editor-host').first().locator('.ed-line', { hasText: 'delete p' }).click();
+      await page.waitForSelector('.tab-page.active .asm-host .ed-marked');
       await shot('07-sandbox-asm');
       await page.locator('.tab-page.active .btn', { hasText: 'Assembly' }).click();
     });
@@ -362,7 +370,7 @@ async function main() {
 
     await step('git: a change shows, a hunk stages, a commit lands (no sign-off by default)', async () => {
       await openTree('tests', 'MathTest.cpp');
-      const ed = page.locator('.tab-page.active .cm-content');
+      const ed = page.locator('.tab-page.active .ed-content');
       await ed.click();
       await page.keyboard.press('Control+Home');
       await page.keyboard.type('// Tests for the demo library\n');
@@ -425,7 +433,7 @@ async function main() {
       };
       await page.locator('.tab', { hasText: '03_square.cpp' }).first().click();
       await keys('Vim');
-      const ed = page.locator('.tab-page.active .cm-content');
+      const ed = page.locator('.tab-page.active .ed-content');
       await ed.click();
       await page.keyboard.press('Escape');
       assert.match(await page.locator('.st-item.mode').innerText(), /NORMAL/);
@@ -452,15 +460,15 @@ async function main() {
       await page.waitForSelector('.tab.active:has-text("C sandbox")');
       assert.strictEqual(await page.locator('.tab-page.active .sb-file').innerText(), 'scratch.c');
       await page.selectOption('.tab-page.active select', { label: 'Break it: use after free (ASan)' });
-      await page.waitForFunction(() => /free\(p\);/.test(document.querySelector('.tab-page.active .cm-content')?.innerText || ''));
+      await page.waitForFunction(() => /free\(p\);/.test(document.querySelector('.tab-page.active .ed-content')?.innerText || ''));
       await page.keyboard.press('Control+F9');
-      await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .cm-runtimeLine', { timeout: 30000 });
-      assert.match(await page.locator('.tab-page.active .cm-runtimeMsg').innerText(), /use-after-free/);
+      await page.waitForSelector('.tab-page.active[data-kind="sandbox"] .ed-runtimeLine', { timeout: 30000 });
+      assert.match(await page.locator('.tab-page.active .ed-runtimeMsg').innerText(), /use-after-free/);
       await shot('14-c-sandbox');
       // Ctrl+Shift+J flips back: the sandbox brings back its C++ source
       await page.keyboard.press('Control+Shift+J');
       await page.waitForSelector('.tab.active:has-text("C++ sandbox")');
-      await page.waitForFunction(() => /std::/.test(document.querySelector('.tab-page.active .cm-content')?.innerText || '') || /#include <i/.test(document.querySelector('.tab-page.active .cm-content')?.innerText || ''));
+      await page.waitForFunction(() => /std::/.test(document.querySelector('.tab-page.active .ed-content')?.innerText || '') || /#include <i/.test(document.querySelector('.tab-page.active .ed-content')?.innerText || ''));
       assert.match(await page.locator('.statusline').innerText(), /C\+\+: C\+\+20 · g\+\+/);
     });
 
@@ -475,7 +483,7 @@ async function main() {
       // the C example goes to the C sandbox
       await page.locator('.tab-page.active .code-tools button', { hasText: 'Try in sandbox' }).click();
       await page.waitForSelector('.tab.active:has-text("C sandbox")');
-      await page.waitForFunction(() => /int \*p = &x;/.test(document.querySelector('.tab-page.active .cm-content')?.innerText || ''));
+      await page.waitForFunction(() => /int \*p = &x;/.test(document.querySelector('.tab-page.active .ed-content')?.innerText || ''));
       // the other vault's Start Here links to its own Pointers note
       await page.keyboard.press('F1');
       // (CPP-Path has one too, in its Projects)
@@ -531,7 +539,7 @@ async function main() {
       assert.ok(await page.locator('.tab-page.active .toolbar button:has-text("Valgrind")').isHidden(), 'no Valgrind for Rust');
       await page.locator('.tab-page.active select[title="Load an example"]').selectOption('Break it: index out of bounds (panic)');
       await page.keyboard.press('Control+F9');
-      await page.waitForSelector('.tab-page.active .cm-runtimeLine', { timeout: 30000 });
+      await page.waitForSelector('.tab-page.active .ed-runtimeLine', { timeout: 30000 });
       await page.waitForFunction(() => /index out of bounds/.test(document.querySelector('.statusline').innerText), null, { timeout: 30000 });
       await shot('17-rust-panic');
       await page.locator('.tab-page.active select[title="Load an example"]').selectOption('Break it: use after move (compile error)');
@@ -560,7 +568,7 @@ async function main() {
       assert.ok(await r01.locator('button[title^="Peek"]').count(), 'the solution is there to peek at');
       await openTree('rust-path', 'projects', 'r01_word_frequency', 'tests', 'r01_word_frequency.rs');
       // line 41, in ties_are_alphabetical (the editor only draws the lines on screen)
-      await page.locator('.tab-page.active .cm-line').first().click();
+      await page.locator('.tab-page.active .ed-line').first().click();
       for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowDown');
       await page.waitForFunction(() => /\b41:\d+/.test(document.querySelector('.st-left').innerText));
       await page.keyboard.press('Shift+F7');
@@ -628,20 +636,20 @@ async function main() {
 
     await step('the visual debugger: a breakpoint, Ctrl+Shift+D stops there, F11 steps into square, the variables change, Shift+F5 stops', async () => {
       await openTree('examples', '03_square.cpp');
-      await page.locator('.tab-page.active .cm-line').first().click();
+      await page.locator('.tab-page.active .ed-line').first().click();
       for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
       await page.waitForFunction(() => /\b7:\d+/.test(document.querySelector('.st-left').innerText));
       await page.keyboard.press('Control+F8');
-      await page.waitForSelector('.tab-page.active .cm-bp-dot');
+      await page.waitForSelector('.tab-page.active .ed-bp-dot');
       // a click in the margin adds one too (and another click takes it away)
-      const g9 = page.locator('.tab-page.active .cm-bp-gutter .cm-gutterElement').nth(9);
+      const g9 = page.locator('.tab-page.active .ed-bp-gutter .ed-gutterElement').nth(9);
       await g9.click();
-      await page.waitForFunction(() => document.querySelectorAll('.tab-page.active .cm-bp-dot').length === 2);
+      await page.waitForFunction(() => document.querySelectorAll('.tab-page.active .ed-bp-dot').length === 2);
       await g9.click();
-      await page.waitForFunction(() => document.querySelectorAll('.tab-page.active .cm-bp-dot').length === 1);
+      await page.waitForFunction(() => document.querySelectorAll('.tab-page.active .ed-bp-dot').length === 1);
       await page.keyboard.press('Control+Shift+D');
       await page.waitForFunction(() => /Stopped at a breakpoint/.test(document.querySelector('.dbg-state')?.innerText || ''), null, { timeout: 120000 });
-      await page.waitForSelector('.tab-page.active .cm-execLine');
+      await page.waitForSelector('.tab-page.active .ed-execLine');
       const vars = () => page.locator('.dbg-vars').innerText();
       assert.match(await vars(), /total\s+0/);
       assert.match(await vars(), /i\s+1/);
@@ -661,7 +669,7 @@ async function main() {
       await page.waitForFunction(() => /total \* 10 = 10/.test(document.querySelector('.dbg-watches')?.innerText || ''));
       await page.keyboard.press('Shift+F5');
       await page.waitForFunction(() => /Not debugging/.test(document.querySelector('.dbg-state')?.innerText || ''), null, { timeout: 30000 });
-      assert.strictEqual(await page.locator('.cm-execLine').count(), 0);
+      assert.strictEqual(await page.locator('.ed-execLine').count(), 0);
       // F5 is the terminal again
       await page.locator('.dbg-watches button').click();
       await page.keyboard.press('Control+Shift+P');
@@ -669,7 +677,7 @@ async function main() {
       await page.keyboard.type('remove every breakpoint');
       await page.waitForSelector('.palette-row.sel:has-text("Remove every breakpoint")');
       await page.keyboard.press('Enter');
-      await page.waitForFunction(() => document.querySelectorAll('.cm-bp-dot').length === 0);
+      await page.waitForFunction(() => document.querySelectorAll('.ed-bp-dot').length === 0);
       while (await page.locator('.tab', { hasText: /^mathx\.cpp/ }).count()) await page.locator('.tab', { hasText: /^mathx\.cpp/ }).first().locator('.tab-close').click();
     });
 
@@ -748,10 +756,10 @@ async function main() {
       await page.keyboard.press('Enter');
       await page.waitForSelector('.coverage .cov-total', { timeout: 180000 });
       assert.match(await page.locator('.coverage .cov-total').innerText(), /\d+% of lines ran/);
-      await page.waitForSelector('.tab-page.active .cm-cov-hit');
+      await page.waitForSelector('.tab-page.active .ed-cov-hit');
       await shot('24-coverage');
       await page.locator('.coverage .btn', { hasText: 'Clear' }).click();
-      await page.waitForFunction(() => !document.querySelector('.tab-page.active .cm-cov-hit'));
+      await page.waitForFunction(() => !document.querySelector('.tab-page.active .ed-cov-hit'));
     });
 
     await step('Stop: dimmed when nothing runs, red when something does, and an endless loop ends', async () => {
@@ -775,11 +783,11 @@ async function main() {
       await page.keyboard.press('Enter');
       await page.waitForSelector('.prof-row', { timeout: 60000 });
       assert.match(await page.locator('.prof-row').first().innerText(), /std::sin/);
-      await page.waitForSelector('.tab-page.active .cm-prof-heat3');
+      await page.waitForSelector('.tab-page.active .ed-prof-heat3');
       assert.match(await status(), /Slowest: slow/);
       await shot('24-profiler');
       await page.locator('.coverage .btn', { hasText: 'Clear' }).click();
-      await page.waitForFunction(() => !document.querySelector('.tab-page.active .cm-prof-heat3'));
+      await page.waitForFunction(() => !document.querySelector('.tab-page.active .ed-prof-heat3'));
       await page.keyboard.press('Control+W');
     });
 
@@ -878,7 +886,7 @@ async function main() {
       assert.match(await page.locator('.dialog .hint').innerText(), /tryit\.c$/);
       await page.locator('.dialog .dlg-btn', { hasText: 'Create' }).click();
       await page.waitForSelector('.tab.active:has-text("tryit.c")');
-      await page.waitForFunction(() => /int main\(void\)/.test(document.querySelector('.tab-page.active .cm-content')?.innerText || ''));
+      await page.waitForFunction(() => /int main\(void\)/.test(document.querySelector('.tab-page.active .ed-content')?.innerText || ''));
       await page.keyboard.press('Control+Shift+B');
       await page.waitForSelector('.side-view:not([hidden]) .outline-row:has-text("main")');
       assert.match(await page.locator('.side-view:not([hidden]) .outline-row').first().innerText(), /main\s*\(void\)/);
@@ -942,7 +950,7 @@ async function main() {
       await page.locator('.dialog .dlg-btn', { hasText: 'Start' }).click();
       await page.waitForSelector('.focus-bar .fb-time');
       assert.strictEqual(await page.locator('.sidebar').isVisible(), false);
-      assert.ok((await page.locator('.tab-page.active .cm-editor').boundingBox()).width > 400, 'the editor keeps its room');
+      assert.ok((await page.locator('.tab-page.active .ed-editor').boundingBox()).width > 400, 'the editor keeps its room');
       await shot('18-focus');
       await page.locator('.focus-bar .fb-btn', { hasText: 'Done' }).click();
       await page.waitForFunction(() => !document.querySelector('.focus-bar') && document.querySelector('.sidebar').offsetWidth > 0);

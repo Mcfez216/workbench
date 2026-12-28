@@ -237,6 +237,9 @@ fn end_back(t: &Text, p: Pos, kind: fn(char) -> u8) -> Pos {
 }
 
 impl Vim {
+    pub fn with(commands: &[(&'static str, usize, &'static str)], maps: &[(&'static str, &'static str)]) -> Vim {
+        Vim { commands: commands.to_vec(), maps: maps.to_vec(), ..Vim::default() }
+    }
     /// `a`, `<Esc>`, `<C-d>`, `<Up>`. False: the editor's own keys may have it.
     pub fn key(&mut self, key: &str, t: &mut Text) -> bool {
         if let Some((_, list)) = &mut self.recording
@@ -280,6 +283,19 @@ impl Vim {
             }
         }
         self.playing -= 1;
+    }
+    /// You picked something from the list in place of what you'd typed: `.`
+    /// types it too
+    pub fn instead(&mut self, typed: &str, new: &str) {
+        if self.playing == 0 {
+            self.doing.extend(typed.chars().map(|_| "<BS>".to_string()));
+            self.doing.extend(new.chars().map(|c| match c {
+                ' ' => "<Space>".into(),
+                '\n' => "<CR>".into(),
+                '\t' => "<Tab>".into(),
+                c => c.to_string(),
+            }));
+        }
     }
     pub fn take_asks(&mut self) -> Vec<Ask> {
         std::mem::take(&mut self.asks)
@@ -338,7 +354,7 @@ impl Vim {
         let (x, y) = (t.column(a), t.column(h));
         let (left, right) = (x.min(y), x.max(y) + 1);
         (a.line.min(h.line)..=a.line.max(h.line))
-            .map(|n| Sel { anchor: t.from_column(n, left), head: if self.to_ends { at(n, t.line(n).len()) } else { t.from_column(n, right) } })
+            .map(|n| Sel { anchor: t.at_column(n, left), head: if self.to_ends { at(n, t.line(n).len()) } else { t.at_column(n, right) } })
             .collect()
     }
 
@@ -1128,7 +1144,7 @@ impl Vim {
             let mut edits = vec![];
             for (n, row) in rows.iter().enumerate().take(rows.len() - missing) {
                 let line = p.line + n;
-                let to = t.from_column(line, col);
+                let to = t.at_column(line, col);
                 let pad = " ".repeat(col.saturating_sub(t.column(to)));
                 let fill = if to.col < t.line(line).len() { " ".repeat(wide - row.chars().count()) } else { String::new() };
                 edits.push(Edit::new(to, to, pad + &format!("{row}{fill}").repeat(times)));
@@ -1186,8 +1202,8 @@ impl Vim {
         };
         use Reach::{Lines, Long, Short};
         let (to, reach) = match first {
-            "h" | "<Left>" | "<BS>" | "<C-h>" => (again(&|p| if p.col > 0 { t.left(p) } else if first == "<BS>" { t.left(p) } else { p }), Short),
-            "l" | "<Right>" | "<Space>" => (again(&|p| if p.col < t.line(p.line).len() { t.right(p) } else if first == "<Space>" { t.right(p) } else { p }), Short),
+            "h" | "<Left>" | "<BS>" | "<C-h>" => (again(&|p| if p.col > 0 || first == "<BS>" { t.left(p) } else { p }), Short),
+            "l" | "<Right>" | "<Space>" => (again(&|p| if p.col < t.line(p.line).len() || first == "<Space>" { t.right(p) } else { p }), Short),
             "j" | "<Down>" | "<C-n>" | "<C-j>" => (on_goal((p.line + times).min(last_line)), Lines),
             "k" | "<Up>" | "<C-p>" => (on_goal(p.line.saturating_sub(times)), Lines),
             "+" | "<CR>" => (first_letter((p.line + times).min(last_line)), Lines),
@@ -1206,7 +1222,7 @@ impl Vim {
                 let line = (p.line + times - 1).min(last_line);
                 (at(line, t.line(line).len()), Short)
             }
-            "|" => (t.from_column(p.line, times - 1), Short),
+            "|" => (t.at_column(p.line, times - 1), Short),
             "G" => (first_letter(count.map_or(last_line, |c| (c - 1).min(last_line))), Lines),
             "H" => (first_letter((self.seen.0 + times - 1).min(last_line)), Lines),
             "L" => (first_letter(self.seen.1.saturating_sub(times - 1).min(last_line)), Lines),

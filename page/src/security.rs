@@ -429,8 +429,8 @@ pub fn init() {
     app::command("security.cert", "Secure-coding check (clang-tidy CERT rules)", &[], false, cert);
     app::command("security.banned", "Unsafe functions: what they are", &[], false, || async {
         let table = el("table").class("sec-table");
-        for (name, why) in app::banned().as_object().into_iter().flatten() {
-            table.add(row([el("td").kid(el("code").kid(name)), cell(why.as_str().unwrap_or(""))]));
+        for (name, why) in crate::banned::BANNED {
+            table.add(row([el("td").kid(el("code").kid(name)), cell(why)]));
         }
         app::ask("Functions to avoid", "60em", table, &[("OK", "ok")]).await;
         Ok(())

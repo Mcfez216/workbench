@@ -169,7 +169,7 @@ export function rememberRun(text, ok) { call('state.set', { key: 'where.run', va
 function rememberCursor() {
   const t = activeEditor();
   if (!t) return;
-  const line = t.view.state.doc.lineAt(t.view.state.selection.main.head).number;
+  const line = t.view.line;
   call('state.set', { key: 'where.file', value: { file: t.file, line, at: Date.now() } });
 }
 export async function whereWasI() {

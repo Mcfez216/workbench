@@ -6,13 +6,10 @@
 import { call, on } from './rpc.js';
 import { h, clear, prompt, toast, dialog, debounce, pathText, choices } from './ui.js';
 import { panel, tabs, command, runCommand, status, sidebar } from './layout.js';
-import { activeEditor, openFile, goTo, setFileDiagnostics, createView, languageFor, registerSandboxView, markRuntime } from './editor.js';
+import { activeEditor, openFile, goTo, setFileDiagnostics, createView, languageFor } from './editor.js';
 import { language, langInfo, onLanguageChange, ORDER, buildKeys, buildSettings, defaultStd } from './lang.js';
 import { explain, explanationBox, remember } from './explain.js';
-import { setDiagnostics } from '@codemirror/lint';
-import { EditorView, Decoration } from '@codemirror/view';
-import { StateField, StateEffect, EditorState } from '@codemirror/state';
-import { profileExtension } from './profdeco.js';
+import { CodeView } from './page/page.js';
 
 let outEl, probEl;
 let problems = [];
@@ -122,12 +119,12 @@ function showMarks() {
     if (!t.file || !t.view) continue;
     const list = byFile.get(t.file) || [];
     setFileDiagnostics(t.file, list.filter((p) => !p.runtime));
-    markRuntime(t.view, list.filter((p) => p.runtime).map((p) => ({ line: p.line, message: p.message })));
+    t.view.markRuntime(list.filter((p) => p.runtime).map((p) => ({ line: p.line, message: p.message })));
   }
   const sb = tabs.get('sandbox');
   if (sb && sb.view && sb.langId) {
     const list = [...sandboxFiles].filter((f) => f.endsWith(`.${langInfo(sb.langId).ext}`)).flatMap((f) => byFile.get(f) || []);
-    markRuntime(sb.view, list.filter((p) => p.runtime).map((p) => ({ line: p.line, message: p.message })));
+    sb.view.markRuntime(list.filter((p) => p.runtime).map((p) => ({ line: p.line, message: p.message })));
   }
 }
 
@@ -272,7 +269,7 @@ async function runWithArgs() {
 }
 async function debug() {
   const t = activeEditor();
-  const line = t ? t.view.state.doc.lineAt(t.view.state.selection.main.head).number : undefined;
+  const line = t ? t.view.line : undefined;
   const r = await withTarget('cmake.debug', { line });
   if (r && r.ok) toast(`gdb stops at ${r.breakpoint.split('/').pop()}. n next · s step in · p x print · bt where · c continue · q quit`, 'ok', 9000);
 }
@@ -375,20 +372,6 @@ const HELLO = { c: 'Hello, C', cpp: 'Hello, C++', rust: 'Hello, Rust' };
 const sourceKey = (lang) => (lang === 'c' ? 'sandbox.source.c' : lang === 'rust' ? 'sandbox.source.rust' : 'sandbox.source');
 const FLAGS = { c: '-Wall -Wextra -g -fsanitize=address,undefined', cpp: '-Wall -Wextra -g -fsanitize=address,undefined', rust: 'rustc -g: a debug build, so every index and overflow is checked' };
 
-// asm lines that came from the cursor's source line light up
-const setAsmHot = StateEffect.define();
-const asmHot = StateField.define({
-  create: () => Decoration.none,
-  update(d, tr) {
-    for (const e of tr.effects) if (e.is(setAsmHot)) {
-      const ranges = e.value.map((n) => Decoration.line({ class: 'cm-asmHot' }).range(tr.state.doc.line(n).from));
-      d = Decoration.set(ranges, true);
-    }
-    return d;
-  },
-  provide: (f) => EditorView.decorations.from(f),
-});
-
 // The sandbox follows the app's C / C++ switch: each language keeps its own
 // scratch file, examples, compiler and standard.
 function openSandbox(snippetName) {
@@ -438,7 +421,7 @@ function openSandbox(snippetName) {
       const saveOpts = () => call('state.set', { key: 'sandbox.opts', value: { ...this.opts, asm: !!this.asmOn } });
       // (re)build the editor for a language: its own source, examples, compilers
       this.useLang = async (lang, snippet) => {
-        if (this.view && this.langId) await call('state.set', { key: sourceKey(this.langId), value: this.view.state.doc.toString() });
+        if (this.view && this.langId) await call('state.set', { key: sourceKey(this.langId), value: this.view.text() });
         this.langId = lang;
         const info = langInfo(lang);
         const snips = snippetsFor(lang);
@@ -457,13 +440,12 @@ function openSandbox(snippetName) {
         this.flagsLabel.textContent = FLAGS[lang];
         this.lang = languageFor(`scratch.${info.ext}`);
         const src = snippet ? snips[snippet] : await call('state.get', { key: sourceKey(lang), fallback: snips[HELLO[lang]] });
-        if (this.view) { this.view.destroy(); this.view = null; }
+        if (this.view) { this.view.close(); this.view = null; }
         this.view = createView({
-          parent: this.host, doc: src, file: `scratch.${info.ext}`, lang: this.lang,
-          onChange: (u) => { call('state.set', { key: sourceKey(this.langId), value: u.state.doc.toString() }); if (this.asmOn) this.refreshAsm(); },
-          extra: [EditorView.lineWrapping, profileExtension, EditorView.updateListener.of((u) => { if (u.selectionSet && this.asmOn) this.hot(); })],
+          parent: this.host, doc: src, file: `scratch.${info.ext}`,
+          onChange: (v) => { call('state.set', { key: sourceKey(this.langId), value: v.text() }); if (this.asmOn) this.refreshAsm(); },
+          onSelect: () => { if (this.asmOn) this.hot(); }, wrap: true,
         });
-        registerSandboxView(this.view);
         if (snippet) call('state.set', { key: sourceKey(lang), value: src });
         if (this.asmOn) this.refreshAsm(true);
         if (tabs.activeId === 'sandbox') setTimeout(() => this.view && this.view.focus(), 0);
@@ -473,7 +455,7 @@ function openSandbox(snippetName) {
       this.opt.addEventListener('change', () => { this.opts.opt = this.opt.value; saveOpts(); if (this.asmOn) this.refreshAsm(true); });
       this.pick.addEventListener('change', () => {
         if (!this.pick.value || !this.view) return;
-        this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: snippetsFor(this.langId)[this.pick.value] } });
+        this.view.setText(snippetsFor(this.langId)[this.pick.value]);
         this.pick.value = '';
         this.view.focus();
       });
@@ -486,28 +468,26 @@ function openSandbox(snippetName) {
         this.asmHost.hidden = !onOff;
         asmBtn.setAttribute('aria-pressed', String(onOff));
         if (onOff) this.refreshAsm(true);
-        if (this.view) this.view.requestMeasure();
       };
       const doAsm = async () => {
         if (!this.view) return;
-        const r = await call('sandbox.asm', { source: this.view.state.doc.toString(), compiler: this.compiler.value, std: this.std.value, opt: this.opt.value, lang: this.langId });
+        const r = await call('sandbox.asm', { source: this.view.text(), compiler: this.compiler.value, std: this.std.value, opt: this.opt.value, lang: this.langId });
         this.asmLines = r.lines || [];
         const text = r.ok ? this.asmLines.map((l) => l.text).join('\n') : `; doesn't compile yet\n${(r.problems || []).filter((p) => p.severity === 'error').map((p) => `; line ${p.line}: ${p.message}`).join('\n')}`;
         this.asmFlags.textContent = r.ok ? `${r.flags} · ${this.asmLines.filter((l) => !l.label).length} instructions; the ones from your cursor's line light up` : 'compile errors';
-        if (!this.asmView) {
-          this.asmView = new EditorView({ parent: this.asmHost, state: EditorState.create({ doc: text, extensions: [EditorState.readOnly.of(true), EditorView.editable.of(false), asmHot, EditorView.lineWrapping] }) });
-        } else this.asmView.dispatch({ changes: { from: 0, to: this.asmView.state.doc.length, insert: text } });
+        this.asmView ??= new CodeView(this.asmHost, 'assembly.txt', '', { readOnly: true, wrap: true });
+        this.asmView.setText(text);
         this.hot();
       };
       const later = debounce(doAsm, 700);
       this.refreshAsm = (now) => (now ? doAsm() : later());
       this.hot = () => {
         if (!this.asmView || !this.view || !this.asmLines) return;
-        const line = this.view.state.doc.lineAt(this.view.state.selection.main.head).number;
+        const line = this.view.line;
         const hits = [];
-        this.asmLines.forEach((l, i) => { if (l.src === line && i < this.asmView.state.doc.lines) hits.push(i + 1); });
-        this.asmView.dispatch({ effects: setAsmHot.of(hits) });
-        if (hits.length) this.asmView.dispatch({ effects: EditorView.scrollIntoView(this.asmView.state.doc.line(hits[0]).from, { y: 'center' }) });
+        this.asmLines.forEach((l, i) => { if (l.src === line && i < this.asmView.lines) hits.push(i + 1); });
+        if (hits.length) this.asmView.scrollTo(hits[0]);
+        this.asmView.mark(hits);
         this.asmLine.textContent = hits.length ? `line ${line}: ${hits.length} instruction${hits.length > 1 ? 's' : ''}` : `line ${line}: no instructions of its own (inlined into others, or optimised away)`;
       };
       this.unlisten = onLanguageChange((l) => { if (l !== this.langId) this.useLang(l); });
@@ -521,10 +501,10 @@ function openSandbox(snippetName) {
         if (o.asm) this.toggleAsm(true);
       });
     },
-    onShow() { if (this.view) { this.view.requestMeasure(); setTimeout(() => this.view.focus(), 0); } },
-    onClose() { if (this.unlisten) this.unlisten(); if (this.view && this.langId) call('state.set', { key: sourceKey(this.langId), value: this.view.state.doc.toString() }); },
+    onShow() { if (this.view) { setTimeout(() => this.view && this.view.focus(), 0); } },
+    onClose() { if (this.unlisten) this.unlisten(); if (this.view && this.langId) call('state.set', { key: sourceKey(this.langId), value: this.view.text() }); if (this.view) { this.view.close(); this.view = null; } if (this.asmView) this.asmView.close(); },
   });
-  if (snippetName && t.view && t.ready) t.ready.then(() => { const s = snippetsFor(t.langId)[snippetName]; if (s) t.view.dispatch({ changes: { from: 0, to: t.view.state.doc.length, insert: s } }); });
+  if (snippetName && t.view && t.ready) t.ready.then(() => { const s = snippetsFor(t.langId)[snippetName]; if (s) t.view.setText(s); });
   return t;
 }
 
@@ -534,7 +514,7 @@ export async function sandboxWith(code, lang) {
   const t = openSandbox();
   await t.ready;
   if (t.langId !== language()) await t.useLang(language());
-  t.view.dispatch({ changes: { from: 0, to: t.view.state.doc.length, insert: code } });
+  t.view.setText(code);
   return t;
 }
 
@@ -553,17 +533,12 @@ async function runSandbox(tool) {
   if (!t || !t.view) return;
   startRun(tool === 'valgrind' ? 'Sandbox under Valgrind' : tool === 'tsan' ? 'Sandbox with ThreadSanitizer' : 'Sandbox');
   let r;
-  try { r = await call('sandbox.run', { source: t.view.state.doc.toString(), compiler: t.compiler.value, std: t.std.value, lang: t.langId, tool }); }
+  try { r = await call('sandbox.run', { source: t.view.text(), compiler: t.compiler.value, std: t.std.value, lang: t.langId, tool }); }
   catch (err) { status.set('build', ''); return toast(err.message, 'error', 8000); }
   sandboxFiles.add(r.file);
   finishRun(r, tool === 'valgrind' ? 'Sandbox: running under Valgrind' : tool === 'tsan' ? 'Sandbox: running with ThreadSanitizer' : 'Sandbox: compiled, running', 'Sandbox: compile failed');
-  const doc = t.view.state.doc;
-  const diags = (r.problems || []).filter((p) => p.line > 0 && p.file === r.file).map((p) => {
-    const l = doc.line(Math.min(p.line, doc.lines));
-    return { from: l.from, to: l.to, severity: p.severity === 'info' ? 'info' : p.severity, message: p.message };
-  });
-  t.view.dispatch(setDiagnostics(t.view.state, diags));
-  markRuntime(t.view, []);
+  t.view.markProblems((r.problems || []).filter((p) => p.file === r.file));
+  t.view.markRuntime([]);
   if (r.ok) panel.show('terminal');
 }
 

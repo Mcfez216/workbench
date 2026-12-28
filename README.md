@@ -38,7 +38,7 @@ everything when you update. MHDE and the Kernel Path Workbench install side by s
 
 | Part | What it does |
 |---|---|
-| **Editor** | CodeMirror with the vault's C/C++ style (4 spaces, like `cpp-path.lua`, and its line after column 100 if you turn it on in Settings; tabs and trailing spaces show up). clangd for completion, errors as you type, hover, go to definition (F12), references, rename, and **format** (Ctrl+Shift+O, clang-format through clangd). **Vim** keys by default with the same commands as `cpp-path.lua`; Standard or Emacs keys in Settings. |
+| **Editor** | Our own, in Rust, with the vault's C/C++ style (4 spaces, like `cpp-path.lua`, and its line after column 100 if you turn it on in Settings; tabs and trailing spaces show up). clangd for completion, errors as you type, hover, go to definition (F12), references, rename, and **format** (Ctrl+Shift+O, clang-format through clangd). **Vim** keys by default with the same commands as `cpp-path.lua`; Standard or Emacs keys in Settings. |
 | **Start screen** | What you see with nothing open: the C / C++ switch, New project / New file / Open, your recent files and folders, and your vaults. Help → Start screen opens it as a tab. |
 | **Command palette** | Ctrl+Shift+P: every command the menus have, found by typing a few letters, with its key beside it. |
 | **Toolbar** | The C / C++ switch, New ▾, Open, Save, Build, Run, Debug, Test, Sandbox, Judge, Guides, Commands. View → Show/hide toolbar. |
@@ -488,8 +488,11 @@ windows/             Install.ps1 (WSL, Ubuntu, the app, shortcuts) and Launch.vb
                      scripts/wsl-launch.sh are their Linux halves
 page/                what's inside the window, in Rust: compiled to WebAssembly (see below)
   src/app.rs         what its modules use of the rest of the window; dom.rs, elements
+  src/editor.rs      the editor; text.rs, the text, its cursors and undo; vim.rs and emacs.rs,
+                     their keys; snippets.rs; syntax.rs, the colours; outline.rs
+  src/lsp.rs         clangd and rust-analyzer, asked by the editor
 make/                compiles page/ and adds what a browser needs to load it
-web/src/             the rest of the inside, still JavaScript: CodeMirror 6, markdown-it, bundled by esbuild
+web/src/             the rest of the inside, still JavaScript, with markdown-it, bundled by esbuild
   bridge.js          what page/ uses of it
   lang.js            the C / C++ switch
   start.js           the start screen            newstuff.js  New file / New project dialogs

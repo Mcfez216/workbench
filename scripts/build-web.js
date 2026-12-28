@@ -31,10 +31,6 @@ const opts = {
   bundle: true, format: 'esm', target: 'chrome120', outfile: path.join(dist, 'app.js'),
   external: ['./page/page.js'],          // Rust: loaded as it is
   sourcemap: true, minify: !watch, legalComments: 'linked', logLevel: 'info',
-  // @replit/codemirror-emacs marks its own key-binding setup calls as
-  // /* @__PURE__ */, so a tree-shaking bundler deletes them and C-e, C-n,
-  // C-f... silently stop working. Ignore those annotations.
-  ignoreAnnotations: true,
 };
 
 // The Rust part. Where Rust can't make WebAssembly (OpenBSD's packages), it's
