@@ -18,7 +18,6 @@ import { initDebugger } from './debugger.js';
 import { initTracks } from './tracks.js';
 import { setConfig, setKeymap, initEditorCommands, openFile } from './editor.js';
 import { initFiles, setRoot, setFolders } from './files.js';
-import { initTerminal, newTerminal } from './terminal.js';
 import { initBuild, openSandbox, langSwitch } from './build.js';
 import { initTests } from './tests.js';
 import { initGit, refreshGit } from './git.js';
@@ -316,7 +315,7 @@ async function boot() {
   const root = document.getElementById('app');
   root.textContent = '';
   buildShell(root, FKEYS);
-  initEditorCommands(); initFiles(); initExercises(); initOutline(); initTerminal(); initBuild(); initTests(); initGit(); initGuides(); initNotes();
+  initEditorCommands(); initFiles(); initExercises(); initOutline(); page.startTerminal(); initBuild(); initTests(); initGit(); initGuides(); initNotes();
   initMail(); initSettings(); initNewStuff(); initStart();
   initComfort(); initMemviz(); initDebugger(); initTracks(); appCommands();
   page.start();

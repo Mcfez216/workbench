@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Bundles web/src into web/dist/app.js and web/app.css (+ xterm's CSS) into
-// web/dist/app.css, and copies the VGA font next to them; and has make/ compile
+// Bundles web/src into web/dist/app.js and copies web/app.css and
+// the VGA font next to it; and has make/ compile
 // the part that's Rust (page/) into web/dist/page. npm run build.
 
 const path = require('path');
@@ -23,9 +23,7 @@ if (fontSrc) fs.copyFileSync(fontSrc, path.join(dist, 'fonts', 'KernelPathVGA.tt
 else console.warn('warning: web/fonts/KernelPathVGA.ttf is missing; the retro themes will use DejaVu Sans Mono');
 
 function css() {
-  const xterm = fs.readFileSync(require.resolve('@xterm/xterm/css/xterm.css'), 'utf8');
-  const app = fs.readFileSync(path.join(web, 'app.css'), 'utf8');
-  fs.writeFileSync(path.join(dist, 'app.css'), `/* xterm.js */\n${xterm}\n/* app */\n${app}`);
+  fs.copyFileSync(path.join(web, 'app.css'), path.join(dist, 'app.css'));
 }
 
 const opts = {

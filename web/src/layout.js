@@ -36,11 +36,12 @@ let editorKeymap = 'standard';
 export function setEditorKeymap(k) { editorKeymap = k; }
 function ownedByFocus(e, name) {
   const t = e.target;
-  const inTerm = t.closest && t.closest('.xterm');
+  const inTerm = t.closest && t.closest('.vt');
   const inEditor = t.closest && t.closest('.cm-editor');
   const greedy = inTerm || (inEditor && editorKeymap !== 'standard');
   if (!greedy) return false;
   if (/^(Ctrl\+)?(Alt\+)?(Shift\+)?F\d+$/.test(name)) return false;
+  if (inTerm && /^Ctrl\+Shift\+[CV]$/.test(name)) return true;       // copy and paste, as in every terminal
   if (name.startsWith('Ctrl+Shift+')) return false;
   return true;
 }

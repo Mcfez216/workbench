@@ -66,6 +66,16 @@ mod js {
         pub fn message(title: &str, text: &str);
         #[wasm_bindgen(js_namespace = ["mhde", "panel"], js_name = add)]
         pub fn add_panel(panel: &Object);
+        #[wasm_bindgen(js_namespace = ["mhde", "panel"], js_name = toggle)]
+        pub fn toggle_panel(id: &str);
+        #[wasm_bindgen(js_namespace = mhde, js_name = panelShows)]
+        pub fn panel_shows(id: &str) -> bool;
+        #[wasm_bindgen(js_namespace = mhde, js_name = popupMenu)]
+        pub fn popup_menu(items: &Array, x: i32, y: i32);
+        #[wasm_bindgen(js_namespace = mhde, js_name = onThemeChange)]
+        pub fn on_theme(f: &Function);
+        #[wasm_bindgen(js_namespace = mhde, js_name = terminalLook)]
+        pub fn terminal_look() -> JsValue;
         #[wasm_bindgen(js_namespace = mhde, js_name = goTo)]
         pub fn go_to(file: &str, line: Option<usize>);
         #[wasm_bindgen(js_namespace = mhde, js_name = goToSandbox)]
@@ -110,7 +120,7 @@ mod js {
         pub fn finish_run(result: &JsValue, ok: &str, failed: &JsValue);
     }
 }
-pub use js::{active_tab, ago, file_language, go_to, go_to_sandbox, highlight, language, markdown, markdown_line, message, path_text, sandbox_with, show_panel, start_run, workspace};
+pub use js::{active_tab, ago, file_language, go_to, go_to_sandbox, highlight, language, markdown, markdown_line, message, panel_shows, path_text, sandbox_with, show_panel, start_run, toggle_panel, workspace};
 
 fn object(fields: &[(&str, JsValue)]) -> Object {
     let o = Object::new();
@@ -168,6 +178,11 @@ pub fn on(event: &str, mut f: impl FnMut(Value) + 'static) {
     js::on(event, &callback(move |d: JsValue| f(from_js(&d))));
 }
 
+pub async fn sleep(ms: i32) {
+    let wait = Promise::new(&mut |done, _| crate::dom::later(ms, move || drop(done.call0(&JsValue::UNDEFINED))));
+    let _ = JsFuture::from(wait).await;
+}
+
 // ---- commands
 
 /// An error it ends with is shown to you
@@ -179,6 +194,16 @@ pub fn command<F: Future<Output = Result<(), String>> + 'static>(id: &str, title
     });
     let more = if priority { object(&[("priority", true.into())]) } else { Object::new() };
     js::command(id, title, &keys, run.into_js_value().unchecked_ref(), &more);
+}
+
+/// One that can be given something: a folder, a file
+pub fn command_with<F: Future<Output = Result<(), String>> + 'static>(id: &str, title: &str, keys: &[&str], run: impl Fn(Option<String>) -> F + 'static) {
+    let keys: Array = keys.iter().map(|k| JsValue::from(*k)).collect();
+    let run = Closure::<dyn Fn(JsValue) -> Promise>::new(move |arg: JsValue| {
+        let doing = run(arg.as_string());
+        future_to_promise(async move { doing.await.map(|()| JsValue::UNDEFINED).map_err(|e| js_sys::Error::new(&e).into()) })
+    });
+    js::command(id, title, &keys, run.into_js_value().unchecked_ref(), &Object::new());
 }
 
 pub fn run(id: &str) {
@@ -211,6 +236,24 @@ pub fn commands() -> Value {
 /// `themes` and `palettes` (each an id and a name), and the theme that's on
 pub fn looks() -> Value {
     from_js(&js::looks())
+}
+
+/// Whenever you choose another one, or another size
+pub fn on_theme(mut f: impl FnMut() + 'static) {
+    js::on_theme(&callback(move |_: JsValue| f()));
+}
+/// Its colours and its cursor
+pub fn terminal_look() -> Value {
+    from_js(&js::terminal_look())
+}
+/// The app's own fonts come a moment after the page
+pub fn when_fonts_are_ready(f: impl FnOnce() + 'static) {
+    if let Ok(ready) = get(&get(&crate::dom::document(), "fonts"), "ready").dyn_into::<Promise>() {
+        spawn_local(async move {
+            let _ = JsFuture::from(ready).await;
+            f();
+        });
+    }
 }
 
 // ---- files, builds, notes
@@ -314,8 +357,13 @@ pub fn sandbox() -> Option<Sandbox> {
 
 /// At the bottom, beside Problems and the terminal
 pub fn add_panel(id: &str, title: &str, draw: impl FnOnce(El) + 'static) {
+    add_panel_shown(id, title, draw, |_| {});
+}
+/// `shown`: every time, and whether you asked for it by its key
+pub fn add_panel_shown(id: &str, title: &str, draw: impl FnOnce(El) + 'static, shown: impl Fn(bool) + 'static) {
     let draw = Closure::once_into_js(move |el: web_sys::HtmlElement| draw(El(el)));
-    js::add_panel(&object(&[("id", id.into()), ("title", title.into()), ("render", draw)]));
+    let shown = Closure::<dyn Fn(JsValue)>::new(move |focus: JsValue| shown(focus.is_truthy())).into_js_value();
+    js::add_panel(&object(&[("id", id.into()), ("title", title.into()), ("render", draw), ("onShow", shown)]));
 }
 
 /// The numbers beside the lines, in the files that are open: by file, by line
@@ -365,6 +413,24 @@ pub fn status(key: &str, text: &str, s: Status) {
 
 pub fn toast(text: &str, kind: &str, ms: i32) {
     js::toast(text, kind, ms);
+}
+
+/// A line of a menu
+pub struct Choice(Object);
+impl Choice {
+    pub fn new(label: &str, keys: &str, run: impl FnMut() + 'static) -> Choice {
+        Choice(object(&[("label", label.into()), ("keys", keys.into()), ("run", Closure::<dyn FnMut()>::new(run).into_js_value())]))
+    }
+    pub fn line() -> Choice {
+        Choice(object(&[("sep", true.into())]))
+    }
+    pub fn off(self, off: bool) -> Choice {
+        let _ = Reflect::set(&self.0, &"disabled".into(), &off.into());
+        self
+    }
+}
+pub fn popup_menu(items: Vec<Choice>, x: i32, y: i32) {
+    js::popup_menu(&items.into_iter().map(|c| c.0).collect(), x, y);
 }
 
 /// Closes a dialog, with an answer

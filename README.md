@@ -489,7 +489,7 @@ windows/             Install.ps1 (WSL, Ubuntu, the app, shortcuts) and Launch.vb
 page/                what's inside the window, in Rust: compiled to WebAssembly (see below)
   src/app.rs         what its modules use of the rest of the window; dom.rs, elements
 make/                compiles page/ and adds what a browser needs to load it
-web/src/             the rest of the inside, still JavaScript: CodeMirror 6, xterm.js, markdown-it, bundled by esbuild
+web/src/             the rest of the inside, still JavaScript: CodeMirror 6, markdown-it, bundled by esbuild
   bridge.js          what page/ uses of it
   lang.js            the C / C++ switch
   start.js           the start screen            newstuff.js  New file / New project dialogs
@@ -559,7 +559,7 @@ Rust a module at a time. `page/` is the part that has moved: the command palette
 the judge, Revise, the reference, C/C++/Rust side by side, the drills, the Russian
 trainer, the progress map, the assembly comparison, adding a library, the tutorial,
 IRC, checkpoints and the journal, the Security menu, the profiler, coverage, the
-ownership view, the Stop button, music, updates and closing the
+ownership view, the terminal, the Stop button, music, updates and closing the
 window. It's compiled to WebAssembly, which
 the web view runs. `web/src/` is what hasn't moved yet, with the editor, the
 terminal and the notes in it.

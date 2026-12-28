@@ -274,7 +274,7 @@ function writeConfig(home, { imapPort, smtpPort, ircPort, vault, vaults = [] }) 
 
 // The real CPP-Path vault, for the guide and flashcard tests
 function findVault() {
-  const candidates = [process.env.CPW_VAULT, path.join(__dirname, '..', '..', 'cpp-upload', 'CPP-Path'), path.join(os.homedir(), 'CPP-Path')].filter(Boolean);
+  const candidates = [process.env.CPW_VAULT, path.join(__dirname, '..', 'vaults', 'CPP-Path'), path.join(os.homedir(), 'CPP-Path')].filter(Boolean);
   return candidates.find((p) => fs.existsSync(path.join(p, 'CPP Start Here.md'))) || null;
 }
 

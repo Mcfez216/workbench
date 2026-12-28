@@ -23,8 +23,10 @@ mod reference_data;
 mod revise;
 mod russian;
 mod russian_data;
+mod screen;
 mod security;
 mod stop;
+mod terminal;
 mod update;
 mod welcome;
 mod welcome_data;
@@ -67,6 +69,18 @@ pub fn start_stop() {
 #[wasm_bindgen(js_name = setMusic)]
 pub fn set_music(url: Option<String>, place: Option<String>, wsl: bool) {
     music::set(url, place, wsl);
+}
+
+/// Before the other panels: the terminal is the first
+#[wasm_bindgen(js_name = startTerminal)]
+pub fn start_terminal() {
+    terminal::init();
+}
+
+/// Commands from a guide
+#[wasm_bindgen(js_name = pasteToTerminal)]
+pub async fn paste_to_terminal(text: String) {
+    terminal::paste(text).await;
 }
 
 #[wasm_bindgen(js_name = lookForUpdates)]

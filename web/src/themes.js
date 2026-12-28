@@ -455,15 +455,3 @@ export function lookOptions() { return { ...look }; }
 // Does this theme + font combination use the pixel font (fixed sizes)?
 export function usesPixelFont(name = current, retroFont = look.retroFont) { return !!(THEMES[name] && THEMES[name].retro && retroFont !== 'modern'); }
 export function onThemeChange(fn) { watchers.add(fn); return () => watchers.delete(fn); }
-
-// What xterm.js needs: concrete colours, not CSS variables.
-export function terminalTheme() {
-  const t = resolved;
-  const a = t.ansi;
-  return {
-    background: t.vars['term-bg'], foreground: t.vars['term-fg'], cursor: t.vars['term-fg'], cursorAccent: t.vars['term-bg'],
-    selectionBackground: t.selection.bg, selectionForeground: t.selection.fg,
-    black: a[0], red: a[1], green: a[2], yellow: a[3], blue: a[4], magenta: a[5], cyan: a[6], white: a[7],
-    brightBlack: a[8], brightRed: a[9], brightGreen: a[10], brightYellow: a[11], brightBlue: a[12], brightMagenta: a[13], brightCyan: a[14], brightWhite: a[15],
-  };
-}

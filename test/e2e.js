@@ -223,6 +223,53 @@ async function main() {
       await shot('08-judge');
     });
 
+    await step('the terminal: colours, a full-screen program, scrolling back, narrower and wider, selecting and pasting', async () => {
+      await page.keyboard.press('Control+Shift+T');
+      const seen = () => page.locator('.vt:not([hidden]) .vt-seen').innerText();
+      const until = (what) => page.waitForFunction((w) => new RegExp(w).test(document.querySelector('.vt:not([hidden]) .vt-seen')?.innerText || ''), what, { timeout: 15000 }).catch(async () => { throw new Error(`no ${what} in ${JSON.stringify(await seen())}`); });
+      const enter = async (text) => { await page.keyboard.type(text); await page.keyboard.press('Enter'); };
+      await page.waitForSelector('.vt:not([hidden]) .vt-row');
+      await enter('PS1="> "; clear; printf "\\033[31mred\\033[0m plain\\n"');
+      await until('^red plain');
+      assert.match(await page.locator('.vt:not([hidden]) span', { hasText: /^red$/ }).getAttribute('style'), /--a1/);
+      await enter('clear; stty size; seq 1 300');
+      await until('\\n300\\n');
+      await page.locator('.vt:not([hidden]) .vt-seen').hover();
+      await page.mouse.wheel(0, -100000);
+      await until('^\\d+ \\d+\\n1\\n2\\n');
+      assert.strictEqual(+(await seen()).split(' ')[0], await page.locator('.vt:not([hidden]) .vt-row').count(), 'the program knows the size');
+      await enter('less +1 /etc/passwd; echo left "less"');
+      await until('^root:');
+      await page.keyboard.press('q');
+      await until('left less');
+      const size = page.viewportSize();
+      const long = async () => (await seen()).split('\n').filter((l) => /^x+$/.test(l)).length;
+      await enter(`clear; echo ${'x'.repeat(90)}`);
+      await until('^x+\\n');
+      const lines = await long();
+      await page.setViewportSize({ ...size, width: 700 });
+      await until('(x+\\n){2}');
+      await page.setViewportSize(size);
+      await page.waitForFunction((n) => document.querySelector('.vt:not([hidden]) .vt-seen').innerText.split('\n').filter((l) => /^x+$/.test(l)).length === n, lines);
+      await enter('clear; echo one two-three four');
+      await until('^one two-three');
+      const row = await page.locator('.vt:not([hidden]) .vt-row').first().boundingBox();
+      await page.mouse.dblclick(row.x + 50, row.y + 6);
+      await page.waitForFunction(() => [...document.querySelectorAll('.vt:not([hidden]) .sel')].map((e) => e.textContent).join('') === 'two-three');
+      // pasting waits for your Enter
+      await page.evaluate(() => {
+        const d = new DataTransfer(); d.setData('text/plain', 'echo first\necho "sec""ond"');
+        document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+      });
+      await until('echo "sec""ond"');
+      assert.doesNotMatch(await seen(), /\nfirst\n/);
+      await page.keyboard.press('Enter');
+      await until('\\nfirst\\nsecond\\n');
+      await shot('terminal');
+      await page.keyboard.press('Control+Shift+W');
+      await page.keyboard.press('F5');
+    });
+
     await step('terminal tabs close with ×, Ctrl+Shift+W and exit', async () => {
       await page.keyboard.press('F5');
       await page.waitForSelector('.term-tabs');
@@ -285,26 +332,27 @@ async function main() {
     });
 
     if (process.env.CPW_VAULT_OK) {
-      await step('guides render the vault: callouts, wikilinks, Try in sandbox, and _code means your copy', async () => {
+      await step('guides render the vault: callouts, wikilinks, Try in sandbox, Paste into terminal', async () => {
         await page.keyboard.press('F1');
         await page.locator('.side-view:not([hidden]) .tree-row', { hasText: 'CPP Start Here' }).click();
         await page.waitForSelector('.tab-page.active .md .callout[data-callout="abstract"]');
         assert.ok(await page.locator('.tab-page.active a.wikilink').count() > 0);
         await shot('09-guide');
-        await page.locator('.side-view:not([hidden]) .tree-row', { hasText: '5.03 A Competitive Programming Starter Template' }).click();
-        await page.waitForSelector('.tab.active:has-text("5.03")');
+        await page.locator('.side-view:not([hidden]) .tree-row', { hasText: '1.01 Why CPP and the Compile-Link Model' }).click();
+        await page.waitForSelector('.tab.active:has-text("1.01")');
         await page.waitForSelector('.tab-page.active .code-tools button:has-text("Try in sandbox")');
-        await page.locator('.side-view:not([hidden]) .tree-row', { hasText: 'P01 Text Statistics' }).click();
-        await page.waitForSelector('.tab.active:has-text("P01 Text Statistics")');
+        await page.locator('.side-view:not([hidden]) .tree-row', { hasText: '0.1 Installing the Toolchain' }).click();
+        await page.waitForSelector('.tab.active:has-text("0.1 Installing")');
         await page.locator('.tab-page.active .codeblock[data-lang="bash"] button:has-text("Paste into terminal")').first().click();
-        await page.waitForFunction(() => /cd ~\/cpp-path/.test(document.querySelector('.term-host')?.innerText || ''), null, { timeout: 10000 });
+        await page.waitForFunction(() => /cmake --version/.test(document.querySelector('.term-host')?.innerText || ''), null, { timeout: 10000 });
         await page.keyboard.press('Control+c');
       });
-      await step('revise: three decks, a card, graded', async () => {
+      await step('revise: the decks, a card, graded', async () => {
+        await page.locator('.tab.active').click();             // in a terminal, that pastes
         await page.keyboard.press('Control+Shift+V');
         await page.waitForSelector('.tab-page.active .card-front');
         const decks = await page.locator('.tab-page.active select').first().locator('option').allInnerTexts();
-        assert.deepStrictEqual(decks.map((d) => d.replace(/ \(\d+\)$/, '')), ['Check-yourself questions', 'Why this matters', 'Cheat-sheet tables']);
+        assert.deepStrictEqual(decks.map((d) => d.replace(/ \(\d+\)$/, '')), ['Check-yourself questions', 'Why this matters', 'Cheat-sheet tables', 'Your mistakes']);
         await page.keyboard.press('Space');
         await page.waitForSelector('.tab-page.active .card-back:not([hidden])');
         await shot('10-revise');
@@ -430,13 +478,16 @@ async function main() {
       await page.waitForFunction(() => /int \*p = &x;/.test(document.querySelector('.tab-page.active .cm-content')?.innerText || ''));
       // the other vault's Start Here links to its own Pointers note
       await page.keyboard.press('F1');
-      await page.locator('.side-view:not([hidden]) .tree-row', { hasText: /^Start Here$/ }).click();
+      // (CPP-Path has one too, in its Projects)
+      const starts = page.locator('.side-view:not([hidden]) .tree-row', { hasText: /^Start Here$/ });
+      const before = await starts.count();
+      await starts.last().click();
       await page.locator('.tab-page.active a.wikilink', { hasText: 'Pointers' }).click();
       await page.waitForSelector('.tab-page.active h1:has-text("Pointers, in my words")');
       assert.strictEqual(await page.locator('.tab .tab-label', { hasText: /^Pointers$/ }).count(), 2, 'two Pointers tabs, one per vault');
       // fold a vault away
       await page.locator('.side-view:not([hidden]) .vault-row', { hasText: 'Scratch Notes' }).click();
-      await page.waitForFunction(() => ![...document.querySelectorAll('.side-view:not([hidden]) .tree-row')].some((b) => b.textContent === 'Start Here'));
+      await page.waitForFunction((n) => [...document.querySelectorAll('.side-view:not([hidden]) .tree-row')].filter((b) => b.textContent === 'Start Here').length === n - 1, before);
       await shot('15-vaults');
       await page.keyboard.press('Control+Shift+J');   // back to C++
       await page.waitForFunction(() => /C\+\+: /.test(document.querySelector('.statusline').innerText));

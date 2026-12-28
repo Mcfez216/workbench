@@ -9,7 +9,7 @@ import { h, clear, toast, debounce, dialog } from './ui.js';
 import { sidebar, tabs, command, runCommand } from './layout.js';
 import { renderMarkdown, slug } from './markdown.js';
 import { openFile } from './editor.js';
-import { pasteToTerminal } from './terminal.js';
+import { pasteToTerminal } from './page/page.js';
 import { decorateNote, onNoteClick, openGraph } from './notes.js';
 
 let notes = [];

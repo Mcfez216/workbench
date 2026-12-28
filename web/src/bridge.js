@@ -2,7 +2,7 @@
 // JavaScript. It gets shorter with every module that moves.
 
 import { call, on } from './rpc.js';
-import { toast, dialog, prompt, pathText, relTime, message } from './ui.js';
+import { toast, dialog, prompt, pathText, relTime, message, popupMenu } from './ui.js';
 import { tabs, panel, status, command, runCommand, commands, menubar } from './layout.js';
 import { highlightToHtml } from './highlight.js';
 import { language, fileLanguage } from './lang.js';
@@ -11,7 +11,7 @@ import { sandboxWith, startRun, finishRun, withTarget } from './build.js';
 import { renderMarkdown, renderInline } from './markdown.js';
 import { functionAt } from './outline.js';
 import { workspaceRoot } from './files.js';
-import { THEMES, PALETTES, themeName } from './themes.js';
+import { THEMES, PALETTES, themeName, theme, onThemeChange } from './themes.js';
 import { BANNED } from './banned.js';
 import { showCoverage } from './covdeco.js';
 import { showProfile } from './profdeco.js';
@@ -20,11 +20,16 @@ import { openGuide } from './guides.js';
 
 window.mhde = {
   call, on, toast, dialog, prompt, tabs, panel, status, command, runCommand, language, sandboxWith, openGuide,
-  pathText, fileLanguage, openFile, startRun, finishRun, mistakeCards, workspaceRoot, message, withTarget,
+  pathText, fileLanguage, openFile, startRun, finishRun, mistakeCards, workspaceRoot, message, withTarget, popupMenu, onThemeChange,
   markdown: (text) => renderMarkdown(text).html,
   markdownLine: renderInline,
   menus: () => menubar.menus,
   commandList: () => [...commands.values()].map((c) => ({ id: c.id, title: c.title, keys: c.keys[0] || '', allKeys: c.keys, needsArgs: !!c.needsArgs, enabled: !c.when || !!c.when() })),
+  panelShows: (id) => panel.isOpen() && panel.current === id,
+  terminalLook() {
+    const t = theme();
+    return { ansi: t.ansi, fg: t.vars['term-fg'], bg: t.vars['term-bg'], selectedBg: t.selection.bg, selectedFg: t.selection.fg, cursor: t.cursorStyle };
+  },
   banned: () => BANNED,
   async goTo(file, line) { try { await openFile(file, line ? { line } : {}); } catch (e) { toast(e.message, 'error'); } },
   goToSandbox(line) {
