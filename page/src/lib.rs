@@ -31,6 +31,8 @@ mod terminal;
 #[allow(dead_code)] // the editor that uses it is on its way
 mod text;
 mod update;
+#[allow(dead_code)]
+mod vim;
 mod welcome;
 mod welcome_data;
 

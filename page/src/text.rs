@@ -411,6 +411,17 @@ impl Text {
         self.select(vec![Sel::caret(p)]);
     }
 
+    /// Where up or down gets you: in the column you started from
+    pub fn goal_in(&self, line: usize) -> Pos {
+        self.from_column(line, self.goal.as_ref().and_then(|g| g.first().copied()).unwrap_or_else(|| self.column(self.head())))
+    }
+    /// Moves the cursors, and remembers which column they'd like
+    pub fn keep_goal(&mut self, sels: Vec<Sel>) {
+        let goal = self.goal.take().unwrap_or_else(|| vec![self.column(self.head())]);
+        self.select(sels);
+        self.goal = Some(goal);
+    }
+
     fn tidy(&mut self) {
         let main = self.sels[self.main.min(self.sels.len() - 1)];
         let mut list: Vec<Sel> = self.sels.iter().map(|s| Sel { anchor: self.clamp(s.anchor), head: self.clamp(s.head) }).collect();
@@ -1215,6 +1226,10 @@ impl Finder {
             word(line[..n].chars().next_back()) != word(line[n..].chars().next())
         };
         r.find_iter(line).map(|m| m.range()).filter(|m| !m.is_empty() && (!self.word || edge(m.start) && edge(m.end))).collect()
+    }
+    /// `$` finds the end of the line, which is nothing at all
+    pub fn even_empty(&self, line: &str) -> Vec<Range<usize>> {
+        self.regex.iter().flat_map(|r| r.find_iter(line).map(|m| m.range())).collect()
     }
 }
 
